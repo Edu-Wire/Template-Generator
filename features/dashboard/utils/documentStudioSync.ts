@@ -308,6 +308,11 @@ export function syncSectionsToCvData(
   // 5. Skills
   const skillsSecs = sections.filter((s) => headingToSectionId(s.heading || "") === "skills");
   const skillsSec = skillsSecs.find((s) => s.content && s.content.trim().length > 0) || skillsSecs[0];
+  if (skillsSec) {
+    // Keep a user-chosen heading (e.g. "TECHNICAL SKILLS"); the stock headings mean "no override".
+    const h = (skillsSec.heading || "").trim().toUpperCase();
+    updatedCv.skillsTitle = h && h !== "DIGITAL SKILLS" && h !== "SKILLS" ? h : undefined;
+  }
   if (skillsSec && skillsSec.content.trim()) {
     // One line = one skill entry (e.g. "Languages: Flutter, Dart, C++"). Only a single
     // run-on line (comma / bullet separated) is split into individual skills.
@@ -765,6 +770,7 @@ export function syncCvDataToSections(
     sections.splice(insertPos, 0, { heading: "DIGITAL SKILLS", content: "" });
     skillsIdx = insertPos;
   }
+  if (cv.skillsTitle?.trim() && skillsIdx >= 0) sections[skillsIdx].heading = cv.skillsTitle.trim().toUpperCase();
   if (cv.skills !== undefined && skillsIdx >= 0) {
     sections[skillsIdx].content = (cv.skills || [])
       .map((s) => {

@@ -267,6 +267,8 @@ export function EuropassTemplate({
     );
   };
 
+  const skillsHeading = (data.skillsTitle || "").trim().toUpperCase() || "SKILLS";
+
   const isHobbySectionHeading = (text: string) => {
     const norm = text.toLowerCase().replace(/[^a-z]/g, "");
     return (
@@ -283,7 +285,7 @@ export function EuropassTemplate({
     raw.forEach((skill, entryIdx) => {
       if (!skill.name || !skill.name.trim()) return;
       const parts = skill.name
-        .split(/[\n\r/•]+/g)
+        .split(/[\n\r•]+/g)
         .map((p) => p.replace(/^[•*\-\s/]+/, "").trim())
         .filter((p) => p.length > 0 && !isSkillSectionHeading(p));
 
@@ -533,6 +535,7 @@ export function EuropassTemplate({
             allItems.push({
               key: "skills_all",
               secKey: "skills",
+              title: skillsHeading,
               startIndex: 0,
               endIndex: skillEntries.length,
             });
@@ -634,6 +637,7 @@ export function EuropassTemplate({
     englishCertificate,
     hasEnglishCert,
     skillEntries.length,
+    skillsHeading,
     hobbyEntries.length,
     recommendations,
     declaration,
@@ -926,7 +930,7 @@ export function EuropassTemplate({
           return slice.length > 0 ? (
             <SkillsSection
               entries={slice}
-              title={item.title}
+              title={item.title || skillsHeading}
               isInteractive={isInteractive}
               onAdd={addSkill}
               onUpdate={updateSkill}
@@ -1028,6 +1032,7 @@ export function EuropassTemplate({
       hasLanguages,
       languages,
       skillEntries,
+    skillsHeading,
       hobbyEntries,
       recommendations,
       setAboutMe,
@@ -1544,7 +1549,7 @@ export function EuropassTemplate({
           break;
         case "skills":
           if (skillEntries.length > 0) {
-            placeSplittable("skills", "SKILLS", skillEntries);
+            placeSplittable("skills", skillsHeading, skillEntries);
           }
           break;
         case "hobbies":
@@ -1588,6 +1593,7 @@ export function EuropassTemplate({
     englishCertificate,
     hasEnglishCert,
     skillEntries,
+    skillsHeading,
     hobbyEntries,
     recommendations,
     declaration,
@@ -1767,7 +1773,7 @@ export function EuropassTemplate({
 
           {/* Skills */}
           <div data-measure-title="skills" className={styles.sectionWrapper}>
-            <EuropassSectionTitle title="SKILLS" />
+            <EuropassSectionTitle title={skillsHeading} />
           </div>
           {skillEntries.map((e, idx) => (
             <div key={e.id} data-measure-entry="skills" data-index={idx}>
