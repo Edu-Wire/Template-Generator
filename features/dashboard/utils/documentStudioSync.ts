@@ -309,8 +309,11 @@ export function syncSectionsToCvData(
   const skillsSecs = sections.filter((s) => headingToSectionId(s.heading || "") === "skills");
   const skillsSec = skillsSecs.find((s) => s.content && s.content.trim().length > 0) || skillsSecs[0];
   if (skillsSec && skillsSec.content.trim()) {
-    const skillList = skillsSec.content
-      .split(/\n+|[/•,]+/)
+    // One line = one skill entry (e.g. "Languages: Flutter, Dart, C++"). Only a single
+    // run-on line (comma / bullet separated) is split into individual skills.
+    const rawLines = skillsSec.content.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    const lines = rawLines.length > 1 ? rawLines : rawLines.flatMap((l) => l.split(/[•,]+/));
+    const skillList = lines
       .map((s) => s.replace(/^[•*\-\s/]+/, "").trim())
       .filter(Boolean);
     updatedCv.skills = skillList.map((name, idx) => ({ id: `skill-${idx}`, name }));

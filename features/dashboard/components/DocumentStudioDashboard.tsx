@@ -2629,6 +2629,8 @@ export function DocumentStudioDashboard() {
       cvDocumentData ||
       getEuropassData(editableDocContent.studentId, editableDocContent.studentName, selectedStudentData);
 
+    for (const c of baseCv.customSections ?? []) registerCustomSectionTitle(c.title);
+
     const newPart = sectionId === "internships" ? normalizeInternshipPaste(rawContent) : rawContent;
 
     const sections = [...editableDocContent.sections];
@@ -2646,10 +2648,18 @@ export function DocumentStudioDashboard() {
     setCvRedoHistory([]);
     setRedoHistory([]);
 
+    // A custom section keeps its own title even if it contains a standard keyword
+    // (e.g. "Technical Skills" must not be merged into DIGITAL SKILLS).
+    const isCustomId = !!cvDocumentData?.customSections?.some((c) => c.id === sectionId);
+    if (isCustomId) {
+      registerCustomSectionTitle(title);
+      if (idx >= 0 && sections[idx].heading) registerCustomSectionTitle(sections[idx].heading!);
+    }
     const isCustomSection =
-      idx >= 0
+      isCustomId ||
+      (idx >= 0
         ? headingToSectionId(sections[idx].heading || "") === null
-        : headingToSectionId(title) === null;
+        : headingToSectionId(title) === null);
     const keepsMapping = isCustomSection || headingToSectionId(title) === sectionId;
     const heading = keepsMapping ? title.toUpperCase() : idx >= 0 ? sections[idx].heading || title.toUpperCase() : title.toUpperCase();
     if (idx >= 0) sections[idx] = { ...sections[idx], heading, content };
