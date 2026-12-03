@@ -262,6 +262,8 @@ export interface DocumentData {
   certifications?: Certification[];
   /** Dynamically created custom sections (e.g. Publications, Projects, etc.) */
   customSections?: CustomSectionEntry[];
+  /** User-chosen heading for the skills section (e.g. "Technical Skills"). Defaults to "SKILLS". */
+  skillsTitle?: string;
   /** Custom section order chosen by counselor (excluding pinned personalDetails) */
   sectionOrder?: string[];
   /**

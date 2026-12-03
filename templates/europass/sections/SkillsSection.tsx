@@ -52,7 +52,7 @@ export const SkillsSection = memo(function SkillsSection({
     if (!skill.name || !skill.name.trim()) return;
 
     const parts = skill.name
-      .split(/[\n\r/•]+/g)
+      .split(/[\n\r•]+/g)
       .map((item) => item.replace(/^[•*\-\s/]+/, "").trim())
       .filter((item) => item.length > 0 && !isSectionHeading(item));
 
