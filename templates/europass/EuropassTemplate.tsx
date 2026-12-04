@@ -431,6 +431,7 @@ export function EuropassTemplate({
           key: `pending_${secId}`,
           secKey: `pending_${secId}`,
           title:
+            (secId === "skills" ? skillsHeading : undefined) ??
             PENDING_SECTION_TITLES[secId] ??
             (data.customSections ?? []).find((c) => c.id === secId)?.title.toUpperCase() ??
             secId.toUpperCase(),
@@ -1482,7 +1483,8 @@ export function EuropassTemplate({
       if (pendingEmptyIds.has(secId)) {
         placeAtomic(
           `pending_${secId}`,
-          PENDING_SECTION_TITLES[secId] ??
+          (secId === "skills" ? skillsHeading : undefined) ??
+            PENDING_SECTION_TITLES[secId] ??
             (data.customSections ?? []).find((c) => c.id === secId)?.title.toUpperCase() ??
             secId.toUpperCase()
         );

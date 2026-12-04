@@ -2703,7 +2703,7 @@ export function DocumentStudioDashboard() {
     // In CV mode, guide the operator interactively with Chatbot Cross-Questions
     if (editableDocContent.docType === "CV" && !defaultContent) {
       const normalizedHeading = heading.trim().toUpperCase();
-      const promptDef = CV_SECTION_PROMPTS[normalizedHeading] || {
+      const basePromptDef = CV_SECTION_PROMPTS[normalizedHeading] || {
         sectionKey: "customSection",
         label: heading,
         heading,
@@ -2711,6 +2711,10 @@ export function DocumentStudioDashboard() {
         updateQuestion: `What additional information would you like to add to the ${heading} section for {studentName}?`,
         placeholder: `e.g. details for ${heading}...`,
       };
+      // Skills aliases (e.g. "Technical Skills") keep the title the user typed
+      // instead of collapsing to the stock "DIGITAL SKILLS" heading.
+      const promptDef =
+        basePromptDef.sectionKey === "skills" ? { ...basePromptDef, heading: normalizedHeading } : basePromptDef;
 
       const sectionAlreadyExists = isCvSectionPresent(promptDef.sectionKey, promptDef.heading);
 
@@ -2733,7 +2737,14 @@ export function DocumentStudioDashboard() {
         setRedoHistory([]);
 
         const sectionsWithNew = alreadyInSections
-          ? editableDocContent.sections
+          ? editableDocContent.sections.map((s) =>
+              // An empty stock skills section adopts the title the user just chose.
+              promptDef.sectionKey === "skills" &&
+              headingToSectionId(s.heading || "") === "skills" &&
+              !(s.content || "").trim()
+                ? { ...s, heading: promptDef.heading }
+                : s
+            )
           : normalizeCvSections(
               [...editableDocContent.sections, { heading: promptDef.heading, content: "" }],
               baseCv.declaration
@@ -8532,7 +8543,10 @@ export function DocumentStudioDashboard() {
                                 setCustomSectionDialog(null);
                                 // Titles with a standard keyword (e.g. "Volunteer Work") must stay custom,
                                 // otherwise they are parsed as that standard section and content is lost.
-                                registerCustomSectionTitle(title);
+                                // Skills aliases stay the standard Skills section (with the typed title).
+                                if (CV_SECTION_PROMPTS[title.toUpperCase()]?.sectionKey !== "skills") {
+                                  registerCustomSectionTitle(title);
+                                }
                                 handleAddSection(title, "");
                               }}
                             >
