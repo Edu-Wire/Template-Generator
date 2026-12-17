@@ -12,6 +12,8 @@
  *   - Single-page A4 capacity budget
  */
 
+import { polishSopText } from "@/features/sop-generator/lib/polishSopText";
+import { toDisplayName } from "@/services/normalization/formatNames";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/session";
 import { attachmentDisposition, InvalidJsonError, readJsonBody, RequestTooLargeError } from "@/lib/http/requestLimits";
@@ -58,6 +60,11 @@ function cleanTextForPdf(raw: string): string {
     .replace(/\ban Businessman\b/gi, "a Businessman")
     .replace(/\ba International\b/gi, "an International")
     .replace(/\.{2,}/g, ".")
+    .replace(/€\s*/g, "EUR ")
+    .replace(/…/g, "...")
+    .replace(/[ŁłĐđŒœıẞ]/g, (c) => ({ Ł: "L", ł: "l", Đ: "D", đ: "d", Œ: "OE", œ: "oe", ı: "i", ẞ: "SS" } as Record<string, string>)[c])
+    // The built in PDF fonts draw Latin-1 only: keep the letter, drop the accent, never print "?".
+    .replace(/[^\u0000-\u00FF]/g, (ch) => ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\u0000-\u00FF]/g, ""))
     .replace(/[ \t]+/g, " ")
     .trim();
 }
@@ -463,7 +470,14 @@ export async function POST(req: NextRequest) {
         currentY += sopLineHeight + sopParaGap;
       }
 
-      for (const section of sections) {
+      // The last paragraph keeps room for the sign off, so "Yours sincerely," is never alone on a page.
+      const lastSectionWithText = sections.reduce(
+        (found, s, i) => (cleanTextForPdf(s.content || "") ? i : found),
+        -1
+      );
+      for (const [sectionIndex, section] of sections.entries()) {
+        // A section with no text must never trigger a page break (that would leave a blank page).
+        if (!cleanTextForPdf(section.content || "")) continue;
         checkPageBreak(12);
 
         if (
@@ -487,9 +501,52 @@ export async function POST(req: NextRequest) {
 
         const sopLineHeightFactor = (sopLineHeight * (72 / 25.4)) / sopBodyFontSize;
 
-        for (const p of paragraphs) {
-          const cleanP = p.replace(/\*\*/g, "");
+        for (const [paragraphIndex, p] of paragraphs.entries()) {
+          const cleanP = isSop ? polishSopText(p) : p.replace(/\*\*/g, "");
+          const isLastParagraph = sectionIndex === lastSectionWithText && paragraphIndex === paragraphs.length - 1;
           const lines = doc.splitTextToSize(cleanP, printableWidth) as string[];
+          if (isSop) {
+            // Flow the paragraph over as many pages as it needs. Never fewer than 2 lines are left
+            // at the bottom of a page or carried to the next (widows and orphans), and nothing is
+            // ever drawn past the bottom margin.
+            const bottom = pageHeight - margin - 5 - (isLastParagraph ? sopLineHeight * 2 + 4 : 0);
+            let index = 0;
+            while (index < lines.length) {
+              let fit = Math.floor((bottom - currentY) / sopLineHeight);
+              const remaining = lines.length - index;
+              if (fit < Math.min(2, remaining) || (remaining > fit && remaining - fit < 2 && fit > 2)) {
+                if (fit < Math.min(2, remaining)) {
+                  doc.addPage();
+                  currentPage += 1;
+                  currentY = margin;
+                  fit = Math.floor((bottom - currentY) / sopLineHeight);
+                } else {
+                  fit -= 1; // leave two lines for the next page
+                }
+              }
+              const take = Math.max(1, Math.min(fit, remaining));
+              const chunk = lines.slice(index, index + take);
+              doc.setFont(sopBodyFont, "normal");
+              doc.setFontSize(sopBodyFontSize);
+              // jsPDF leaves the last line of a block unjustified. A chunk that continues on the next
+              // page is padded with an empty line so its real last line is justified like the rest.
+              const isFinalChunk = index + take >= lines.length;
+              doc.text(isFinalChunk ? chunk : [...chunk, ""], margin, currentY, {
+                align: "justify",
+                maxWidth: printableWidth,
+                lineHeightFactor: sopLineHeightFactor,
+              });
+              currentY += chunk.length * sopLineHeight;
+              index += take;
+              if (index < lines.length) {
+                doc.addPage();
+                currentPage += 1;
+                currentY = margin;
+              }
+            }
+            currentY += sopParaGap;
+            continue;
+          }
           const paragraphHeight = lines.length * sopLineHeight;
           checkPageBreak(paragraphHeight + 2);
           doc.text(lines, margin, currentY, {
@@ -505,7 +562,7 @@ export async function POST(req: NextRequest) {
 
       if (isSop) {
         checkPageBreak(sopLineHeight * 2 + 4);
-        const signerName = (studentName || "").trim() || (title || "").split(/\s[–—-]\s/)[0].trim();
+        const signerName = toDisplayName(studentName) || toDisplayName((title || "").split(/\s[–—-]\s/)[0].trim());
         doc.setFont(sopBodyFont, "normal");
         doc.setFontSize(sopBodyFontSize);
         doc.setTextColor(17, 24, 39);

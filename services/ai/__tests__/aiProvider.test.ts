@@ -67,6 +67,28 @@ describe("AI client (OpenAI only)", () => {
     assert.equal("temperature" in bodies[1], false);
   });
 
+  it("moves to the next model after a connection failure, and reports AI_UNAVAILABLE if all fail", async () => {
+    env.OPENAI_API_KEY = "sk-test";
+    const connectTimeout = () =>
+      Object.assign(new TypeError("fetch failed"), { cause: { code: "UND_ERR_CONNECT_TIMEOUT" } });
+
+    const models: string[] = [];
+    globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      models.push(JSON.parse(String(init?.body)).model);
+      if (models.length === 1) throw connectTimeout();
+      return new Response(JSON.stringify({ choices: [{ message: { content: "A sufficiently long generated paragraph." } }] }), { status: 200 });
+    }) as typeof fetch;
+    const ok = await aiService.generate({ prompt: "hello" });
+    assert.equal(ok.success, true);
+    assert.deepEqual(models, ["gpt-4.1", "gpt-4.1-mini"]);
+
+    globalThis.fetch = (async () => {
+      throw connectTimeout();
+    }) as typeof fetch;
+    const down = await aiService.generate({ prompt: "hello" });
+    assert.equal(!down.success && down.error.code, "AI_UNAVAILABLE");
+  });
+
   it("maps an invalid key to AI_API_KEY_INVALID without retrying", async () => {
     env.OPENAI_API_KEY = "sk-bad";
     let n = 0;

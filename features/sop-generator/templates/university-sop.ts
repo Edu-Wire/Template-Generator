@@ -62,7 +62,7 @@ export const universitySopTemplate: SopTemplate = {
       order: 1,
       editable: true,
       regeneratable: true,
-      content: `My name is **{{student.fullName}}**, and I am a prospective student[[ from {{student.city}}, {{student.country}}]]. I am submitting this Statement of Purpose to formally apply for admission[[ to the **{{destination.course}}** programme[[ at **{{destination.university}}**]]]]. [[Having completed my {{academics.latestQualification}} at {{academics.institution}}, ]]I have prepared this statement to articulate my academic background, motivations, and future aspirations in this discipline.`,
+      content: `My name is **{{student.fullName}}**, and I am a prospective student[[ from {{student.city}}, {{student.country}}]]. I am submitting this Statement of Purpose to formally apply for admission[[ to the **{{destination.course}}** programme[[ at **{{destination.university}}**]]]]. I have prepared this statement to articulate my academic background, motivations, and future aspirations in this discipline.`,
       sourceFacts: {
         "Full Name": "{{student.fullName}}",
         Location: "{{student.city}}, {{student.country}}",
@@ -81,7 +81,7 @@ export const universitySopTemplate: SopTemplate = {
       order: 2,
       editable: true,
       regeneratable: false,
-      content: `I completed my [[{{academics.latestQualification}}]][[ from **{{academics.institution}}**]][[ under the {{academics.board}}]][[ in **{{academics.completionYear}}**]][[, focusing on {{academics.subjects}}]][[ and achieving an aggregate score of **{{academics.percentage}}**]]. My studies provided me with a solid foundation in core analytical and conceptual coursework, preparing me for advanced international study.`,
+      content: `[[{{derived.academicStatement}} ]]My studies give me a solid foundation in core analytical and conceptual coursework, preparing me for advanced international study.`,
       sourceFacts: {
         Qualification: "{{academics.latestQualification}}",
         Institution: "{{academics.institution}}",
@@ -95,6 +95,7 @@ export const universitySopTemplate: SopTemplate = {
     // ── 03. Interest / Motivation ───────────────────────────────────────────
     {
       id: "interest-motivation",
+      genericWording: true,
       title: "Interest / Motivation",
       source: "AI_SUGGESTED",
       required: true,
@@ -111,6 +112,7 @@ export const universitySopTemplate: SopTemplate = {
     // ── 04. Why This Course ─────────────────────────────────────────────────
     {
       id: "why-course",
+      genericWording: true,
       title: "Why This Course",
       source: "HYBRID",
       required: true,
@@ -128,6 +130,7 @@ export const universitySopTemplate: SopTemplate = {
     // ── 05. Why This University ─────────────────────────────────────────────
     {
       id: "why-university",
+      genericWording: true,
       title: "Why This University",
       source: "AI_SUGGESTED",
       required: true,
@@ -145,13 +148,14 @@ export const universitySopTemplate: SopTemplate = {
     // ── 06. Academic Fit ────────────────────────────────────────────────────
     {
       id: "academic-fit",
+      genericWording: true,
       title: "Academic Fit",
       source: "HYBRID",
       required: true,
       order: 6,
       editable: true,
       regeneratable: true,
-      content: `My academic trajectory has equipped me with the analytical mindset, subject background, and study habits needed to succeed in this program. [[Having secured **{{academics.percentage}}** in {{academics.latestQualification}}, ]]I am well-prepared to engage with advanced coursework and contribute productively to classroom discussions[[ at **{{destination.university}}**]].[[ My prior studies in {{academics.subjects}} give me the subject background to do so.]]`,
+      content: `My academic trajectory has equipped me with the analytical mindset, subject background, and study habits needed to succeed in this programme. I am well-prepared to engage with advanced coursework and contribute productively to classroom discussions[[ at **{{destination.university}}**]].[[ My prior studies in {{academics.subjects}} give me the subject background to do so.]]`,
       sourceFacts: {
         Qualification: "{{academics.latestQualification}}",
         Subjects: "{{academics.subjects}}",
@@ -162,6 +166,7 @@ export const universitySopTemplate: SopTemplate = {
     // ── 07. Career Goals ────────────────────────────────────────────────────
     {
       id: "career-goals",
+      genericWording: true,
       title: "Career Goals",
       source: "HYBRID",
       required: true,
@@ -177,6 +182,7 @@ export const universitySopTemplate: SopTemplate = {
     // ── 08. Contribution / Future Vision ────────────────────────────────────
     {
       id: "contribution-vision",
+      genericWording: true,
       title: "Contribution / Future Vision",
       source: "AI_SUGGESTED",
       required: false,

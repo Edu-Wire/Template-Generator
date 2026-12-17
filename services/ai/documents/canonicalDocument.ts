@@ -172,6 +172,26 @@ export interface CanonicalWorkExperience {
   description?: string;
 }
 
+/** One education record (10th, 11th, 12th, UG, PG) kept for the master prompt. */
+export interface CanonicalAcademicRecord {
+  levelOfStudy: string;
+  qualification: string;
+  fieldOfStudy: string;
+  institution: string;
+  boardOrUniversity: string;
+  score: string;
+  year: string;
+  years: string;
+  subjects: string;
+  backlogs: string;
+}
+
+/**
+ * Master prompt inputs that have no dedicated canonical field. Keys are the placeholder names
+ * without braces (e.g. "gap_explanation", "letter_date", "word_limit").
+ */
+export type MasterPromptExtras = Record<string, string>;
+
 export interface CanonicalDocumentData {
   documentType: DocumentType;
   studentId?: string;
@@ -200,6 +220,11 @@ export interface CanonicalDocumentData {
   workExperience: CanonicalWorkExperience[];
   achievements: string[];
   additionalFacts: string[];
+
+  /** Every education record, oldest first. Populated when the CRM qualification list is available. */
+  academicHistory?: CanonicalAcademicRecord[];
+  /** Extra master prompt inputs (document options and optional CRM fields). */
+  masterExtras?: MasterPromptExtras;
 
   academicTransition?: {
     isTransition: boolean;

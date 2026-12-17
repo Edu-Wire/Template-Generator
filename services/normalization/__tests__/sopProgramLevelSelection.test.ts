@@ -349,7 +349,7 @@ describe("SOP missing details live in a separate list, not in the text", () => {
     const out = text(renderSopSections(ctx));
     assert.equal(getSopMissingCount(ctx), 0);
     assert.match(out, /focusing on Computer Science/);
-    assert.match(out, /aggregate score of \*\*8\.1 CGPA\*\*/);
+    assert.match(out, /I achieved an aggregate score of 8\.1 CGPA/);
     assert.match(out, /in \*\*Catania\*\*/);
   });
 
@@ -493,7 +493,7 @@ describe("missing university or program name never leaves asterisks or gaps in t
     ctx.destination.course = "";
     const out = body(ctx);
     assert.doesNotMatch(out, /\*\*\s*\*\*|\{\{|\[\[|MISSING/);
-    assert.doesNotMatch(out, /\s,|\s\.|programme\s*\./);
+    assert.doesNotMatch(out, /\s,|\s\.|programme\s+\./);
   });
 
   it("university and program are listed under Missing Details, not in the text", () => {
@@ -619,7 +619,7 @@ describe("answering missing details one by one (chat flow)", () => {
     assert.match(out, /University of Catania/);
     assert.match(out, /in \*\*Catania\*\*/);
     assert.match(out, /focusing on Computer Science/);
-    assert.match(out, /aggregate score of \*\*81%\*\*/);
+    assert.match(out, /I achieved an aggregate score of 81%/);
     assert.doesNotMatch(out, /\*\*\s*\*\*|MISSING|\{\{|\[\[/);
     // Result equals rendering everything in one go: no drift from step-by-step updates.
     assert.deepEqual(sections, renderSopSections(ctx, values));
@@ -918,8 +918,7 @@ describe("12th / 10th records get a proper qualification name", () => {
     ctx.student.city = "Ayodhya";
     ctx.student.country = "India";
     const out = renderSopSections(ctx).map((x) => x.content).join(" ");
-    assert.match(out, /Having completed my Higher Secondary \(Class 12\) at Tiny Tots Sr\. Sec\. School/);
-    assert.match(out, /I completed my Higher Secondary \(Class 12\) from \*\*Tiny Tots Sr\. Sec\. School\*\* under the Central Board of Secondary Education/);
+    assert.match(out, /I completed my Higher Secondary \(Class 12\) at Tiny Tots Sr\. Sec\. School, under the Central Board of Secondary Education/);
     assert.match(out, /focusing on Accountancy, Business Studies, Economics, English, Informatics Practices/);
     assert.doesNotMatch(out, /my Accountancy|completed my Accountancy/);
   });

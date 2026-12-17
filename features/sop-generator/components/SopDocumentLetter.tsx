@@ -1,5 +1,6 @@
 "use client";
 
+import { polishSopText } from "../lib/polishSopText";
 import React, { useMemo } from "react";
 import type { TemplateSection, StudentDocumentContext, SopTemplate, ReviewStatus } from "../types/sop-generator";
 import { interpolate } from "../lib/interpolateTemplate";
@@ -94,9 +95,12 @@ export function SopDocumentLetter({
         width: "794px",
         minHeight: "1123px",
         padding: "36px 48px",
-        fontFamily: "'Times New Roman', Times, Georgia, serif",
+        // University SOP follows the approved sample: sans serif body under a serif title.
+        fontFamily: isUniversitySop
+          ? "Arial, Helvetica, sans-serif"
+          : "'Times New Roman', Times, Georgia, serif",
         fontSize: "13px",
-        lineHeight: "1.23",
+        lineHeight: isUniversitySop ? "1.4" : "1.23",
         color: "#111827",
         backgroundColor: "#ffffff",
         textAlign: "justify",
@@ -110,6 +114,7 @@ export function SopDocumentLetter({
         <span
           style={{
             fontSize: isUniversitySop ? "15px" : "14px",
+            fontFamily: "'Times New Roman', Times, Georgia, serif",
             fontWeight: "bold",
             textDecoration: "underline",
             letterSpacing: "0.08em",
@@ -119,29 +124,14 @@ export function SopDocumentLetter({
         </span>
       </div>
 
-      {/* Applicant metadata header for University SOP */}
-      {isUniversitySop && (
-        <div
-          style={{
-            textAlign: "center",
-            marginBottom: "14px",
-            color: "#374151",
-            fontSize: "12px",
-            borderBottom: "1px solid #e5e7eb",
-            paddingBottom: "8px",
-          }}
-        >
-          <strong>{ctx.student.fullName || "Student Name"}</strong> · {ctx.destination.course || "Target Program"} · {ctx.destination.university || "Target Institution"}
-        </div>
-      )}
-
       {/* Salutation if configured on template (e.g., Dear Admissions Committee,) */}
       {salutation && (
         <div
           style={{
             marginBottom: "10px",
             textAlign: "left",
-            fontWeight: 700,
+            // The approved SOP layout prints the greeting in normal weight.
+            fontWeight: isUniversitySop ? 400 : 700,
             fontSize: "13px",
           }}
         >
@@ -152,7 +142,12 @@ export function SopDocumentLetter({
       {/* Sections in flowing letter format */}
       {sorted.map((section) => {
         const rawContent = sectionContents[section.id] ?? section.content;
-        const rendered = interpolate(rawContent, ctx);
+        // A University SOP prints plain text: bold markers (from older drafts or pasted text)
+        // are dropped so the student's name and CRM facts are not highlighted.
+        const interpolated = interpolate(rawContent, ctx, { dropOptional: true });
+        const rendered = isUniversitySop ? polishSopText(interpolated) : interpolated;
+        // Empty sections are left out of the printed letter (the editor still shows them).
+        if (!isInteractive && !rendered.trim()) return null;
         const isActive = activeSectionId === section.id;
         const isEditing = Boolean(isInteractive && editingSectionId === section.id);
         const sectionStatus = statuses?.[section.id] ?? "NOT_REVIEWED";
@@ -289,6 +284,19 @@ export function SopDocumentLetter({
 
         return <React.Fragment key={section.id}>{contentNode}</React.Fragment>;
       })}
+
+      {/* Approved SOP layout: "Yours sincerely," and the bold student name */}
+      {isUniversitySop && (
+        <div style={{ marginTop: "12px", textAlign: "left", lineHeight: "1.4" }}>
+          Yours sincerely,
+          {ctx.student.fullName?.trim() && (
+            <>
+              <br />
+              <strong>{ctx.student.fullName.trim()}</strong>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Document standard footer note */}
       <div

@@ -21,6 +21,9 @@ import type {
   SopDocumentType,
 } from "../types/sop-generator";
 import { lookupUniversity } from "../data/mock-verified-destination";
+import { hasUnverifiedScale, intakeBeforeGraduation } from "./academicStatement";
+import { lookupUniversityCity, isSameCity } from "@/services/normalization/universityCity";
+import { boardsMentioned } from "@/services/normalization/boardNames";
 import type { AcademicAlignmentResult } from "@/services/academicAlignment/types";
 
 export interface ValidateContextOptions {
@@ -162,6 +165,74 @@ export function validateDocumentContext(
       });
     }
 
+    // ── Consistency checks: contradictory or mis-mapped facts must be fixed, not printed ──
+    if (boardsMentioned(ctx.academics.board).length > 1) {
+      issues.push({
+        id: "academic-board-conflict",
+        field: "academics.board",
+        severity: "error",
+        message: `The education board lists more than one board ("${ctx.academics.board}"). Keep the one for this qualification.`,
+      });
+    }
+
+    if (boardsMentioned(ctx.academics.subjects).length > 0) {
+      issues.push({
+        id: "academic-board-as-subject",
+        field: "academics.subjects",
+        severity: "error",
+        message: `An education board appears in the subjects ("${ctx.academics.subjects}"). Boards are not subjects; enter the real subjects.`,
+      });
+    }
+
+    const scoreText = ctx.academics.percentage?.trim() ?? "";
+    const percentValue = /%/.test(scoreText) ? parseFloat(scoreText) : NaN;
+    if (!Number.isNaN(percentValue) && (percentValue > 100 || percentValue < 0)) {
+      issues.push({
+        id: "academic-score-invalid",
+        field: "academics.percentage",
+        severity: "error",
+        message: `The academic percentage "${scoreText}" is not a valid percentage.`,
+      });
+    }
+
+    if (intakeBeforeGraduation(ctx)) {
+      issues.push({
+        id: "intake-before-graduation",
+        field: "destination.intakeYear",
+        severity: "warning",
+        message: `The intake year ${ctx.destination.intakeYear} is earlier than the graduation year ${ctx.academics.completionYear}. Check the dates.`,
+      });
+    }
+
+    if (hasUnverifiedScale(ctx)) {
+      issues.push({
+        id: "academic-score-scale-unknown",
+        field: "academics.percentage",
+        severity: "warning",
+        message: `The score "${scoreText}" has no verified scale (percentage, CGPA out of 10, GPA out of 4), so it is left out of the letter. Enter it with its scale, for example 6.65/10 CGPA.`,
+      });
+    }
+
+    const cgpaMatch = scoreText.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
+    if (cgpaMatch && parseFloat(cgpaMatch[1]) > parseFloat(cgpaMatch[2])) {
+      issues.push({
+        id: "academic-score-invalid",
+        field: "academics.percentage",
+        severity: "error",
+        message: `The score "${scoreText}" is higher than its own scale.`,
+      });
+    }
+
+    const knownCity = lookupUniversityCity(ctx.destination.university);
+    if (knownCity && ctx.destination.city?.trim() && !isSameCity(knownCity, ctx.destination.city)) {
+      issues.push({
+        id: "destination-city-mismatch",
+        field: "destination.city",
+        severity: "error",
+        message: `"${ctx.destination.university}" is in ${knownCity}, but the university city is set to "${ctx.destination.city}".`,
+      });
+    }
+
     if (!ctx.academics.percentage?.trim()) {
       issues.push({
         id: "academic-score-missing",
@@ -285,7 +356,7 @@ export function validateDocumentContext(
         severity: "error",
         message:
           blockingReason ||
-          "Academic mismatch detected. Counsellor transition confirmation required.",
+          "Academic mismatch detected. Transition confirmation required.",
       });
     } else if (status === "UNKNOWN") {
       issues.push({

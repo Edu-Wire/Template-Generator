@@ -35,6 +35,7 @@ import { RESUME_SECTION_METADATA } from "@/features/document-generator/component
 import { parseDescriptionToBullets, stripLeadingMarkers } from "./utils/descriptionParser";
 import { useDocumentState } from "@/features/document-generator/hooks/useDocumentState";
 import { requestSectionEditor } from "./sections/PendingSectionForm";
+import { EditableText } from "@/features/document-generator/components/inline/EditableText";
 
 interface EuropassTemplateProps {
   data: DocumentData;
@@ -202,6 +203,7 @@ export function EuropassTemplate({
     updateAcademicInterest,
     removeAcademicInterest,
     deleteSection,
+    updateCustomSectionContent,
   } = useDocumentState();
 
   // Normalize repeatable arrays
@@ -997,16 +999,60 @@ export function EuropassTemplate({
                   onDeleteSection={() => deleteSection(item.secKey)}
                 />
                 <div className={styles.bulletList}>
-                  {customEntry.content.split("\n").filter(Boolean).map((line, idx) => {
+                  {customEntry.content.split("\n").map((line, lineIdx) => ({ line, lineIdx })).filter(({ line }) => line.length > 0).map(({ line, lineIdx }) => {
+                    const prefixMatch = line.match(/^([•\-\*]\s*)/);
                     const isBullet = line.startsWith("•") || line.startsWith("-");
                     const text = line.replace(/^[•\-\*]\s*/, "");
                     return (
-                      <div key={idx} className={isBullet ? styles.bulletItem : undefined}>
+                      <div key={lineIdx} className={isBullet ? styles.bulletItem : undefined}>
                         {isBullet && <span className={styles.bulletDot} aria-hidden="true">•</span>}
-                        <span className={isBullet ? styles.bulletText : undefined}>{text}</span>
+                        {isInteractive ? (
+                          <EditableText
+                            value={text}
+                            isInteractive
+                            multiline
+                            submitOnEnter
+                            className={isBullet ? styles.bulletText : undefined}
+                            placeholder="Type here..."
+                            onChange={(v) => {
+                              const lines = customEntry.content.split("\n");
+                              lines[lineIdx] = (isBullet ? prefixMatch?.[1] ?? "• " : "") + v.replace(/\n/g, " ");
+                              updateCustomSectionContent(customEntry.id, lines.join("\n"));
+                            }}
+                          />
+                        ) : (
+                          <span className={isBullet ? styles.bulletText : undefined}>{text}</span>
+                        )}
                       </div>
                     );
                   })}
+                  {isInteractive && (
+                    <button
+                      type="button"
+                      data-html2canvas-ignore="true"
+                      data-pdf-ignore="true"
+                      data-no-print="true"
+                      onClick={() =>
+                        updateCustomSectionContent(
+                          customEntry.id,
+                          `${customEntry.content.replace(/\s+$/, "")}\n• `
+                        )
+                      }
+                      style={{
+                        marginTop: 4,
+                        font: "inherit",
+                        fontSize: "9pt",
+                        color: "#1d4ed8",
+                        background: "none",
+                        border: "1px dashed #9db4d6",
+                        borderRadius: 4,
+                        padding: "1px 8px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      + Add line
+                    </button>
+                  )}
                 </div>
               </section>
             );
@@ -1053,6 +1099,8 @@ export function EuropassTemplate({
       updateHobby,
       updateRecommendation,
       deleteSection,
+      data.customSections,
+      updateCustomSectionContent,
     ]
   );
 

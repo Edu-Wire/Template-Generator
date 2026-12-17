@@ -10,10 +10,12 @@
 import type { StudentDocumentContext } from "@/features/sop-generator/types/sop-generator";
 import { universitySopTemplate } from "@/features/sop-generator/templates/university-sop";
 import {
+  extractPlaceholders,
   getUnresolvedPlaceholders,
   interpolate,
   resolvePath,
 } from "@/features/sop-generator/lib/interpolateTemplate";
+import { DERIVED_DEPENDENCIES } from "@/features/sop-generator/lib/academicStatement";
 import {
   CATEGORY_ICONS,
   VALIDATION_FIELDS_DEFINITIONS,
@@ -171,7 +173,13 @@ export function getSopMissingKeys(
   const applied = applyFieldValues(ctx ?? ({} as StudentDocumentContext), fieldValues);
   const seen = new Set<string>();
   for (const sec of universitySopTemplate.sections) {
-    for (const path of getUnresolvedPlaceholders(sec.content, applied)) seen.add(path);
+    for (const path of getUnresolvedPlaceholders(sec.content, applied)) {
+      if (!path.startsWith("derived.")) seen.add(path);
+    }
+    // A derived sentence reads several plain fields: a gap in any of them is still a gap.
+    for (const path of extractPlaceholders(sec.content)) {
+      for (const dep of DERIVED_DEPENDENCIES[path] ?? []) seen.add(dep);
+    }
   }
   return [...seen].filter((p) => !OPTIONAL_KEYS.has(p) && resolvePath(applied, p) === undefined);
 }

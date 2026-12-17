@@ -13,6 +13,10 @@
 
 import type { StudentDocumentContext } from "@/features/sop-generator/types/sop-generator";
 import type { NormalizedStudentProfile } from "@/types/normalizedStudent";
+import { parseIntakeYear } from "./mapSopForm";
+import type { NormalizedQualification } from "@/types/normalizedStudent";
+import { BOARD_NAME_RE } from "./boardNames";
+import { formatQualification, toDisplayInstitution, toDisplayName } from "./formatNames";
 import {
   classifyTargetLevel,
   deriveSubjectsText,
@@ -21,6 +25,27 @@ import {
 } from "./selectRelevantQualification";
 import { lookupUniversityCity } from "./universityCity";
 import { formatIntakeMonths, formatIntakePhrase, formatProgramDuration } from "./programTiming";
+
+/** The board / awarding body of the chosen record; "" when it merely repeats the institution. */
+function schoolBoardOf(q: NormalizedQualification): string {
+  const board = (q.boardOrUniversity || "").trim();
+  if (!board) return "";
+  if (board.toLowerCase() === (q.institution || "").trim().toLowerCase()) return "";
+  return board;
+}
+
+/** Subjects text that never contains the board (an education board is not a subject). */
+function subjectsWithoutBoard(q: NormalizedQualification): string {
+  const text = deriveSubjectsText(q);
+  const board = (q.boardOrUniversity || "").trim();
+  if (!text) return "";
+  if (board && text.trim().toLowerCase() === board.toLowerCase()) return "";
+  return text
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s && !BOARD_NAME_RE.test(s))
+    .join(", ");
+}
 
 export function mapNormalizedToSop(profile: NormalizedStudentProfile): StudentDocumentContext {
   const p = profile.personal;
@@ -54,7 +79,7 @@ export function mapNormalizedToSop(profile: NormalizedStudentProfile): StudentDo
 
   return {
     student: {
-      fullName: p.fullName || "",
+      fullName: toDisplayName(p.fullName),
       dateOfBirth: p.dateOfBirth || "",
       placeOfBirth: p.placeOfBirth || "",
       city: p.city || "",
@@ -68,16 +93,22 @@ export function mapNormalizedToSop(profile: NormalizedStudentProfile): StudentDo
       languages: "", // Not present in CRM; not fabricated
     },
 
+    // Every academic field comes from ONE record (relevantQual). `a.latest` is used only when
+    // there is no qualification list at all, so fields of two different records never mix.
     academics: {
-      latestQualification: displayQualificationTitle(relevantQual) || a.latest?.qualification || "",
-      institution: relevantQual?.institution || a.latest?.institution || "",
-      board: relevantQual?.boardOrUniversity || a.latest?.board || "",
-      completionYear: relevantQual?.completionYear || a.latest?.completionYear || "",
-      subjects: deriveSubjectsText(relevantQual) || a.latest?.subjects || "",
-      percentage: relevantQual?.score || a.latest?.score || "",
+      latestQualification: formatQualification(
+        relevantQual ? displayQualificationTitle(relevantQual) : a.latest?.qualification
+      ),
+      institution: toDisplayInstitution(relevantQual ? relevantQual.institution : a.latest?.institution),
+      gradingScale: relevantQual?.gradingSystem || "",
+      // Board of THIS record only (school board, or a degree's awarding university).
+      board: relevantQual ? schoolBoardOf(relevantQual) : "",
+      completionYear: relevantQual ? relevantQual.completionYear || "" : a.latest?.completionYear || "",
+      subjects: relevantQual ? subjectsWithoutBoard(relevantQual) : a.latest?.subjects || "",
+      percentage: relevantQual ? relevantQual.score || "" : a.latest?.score || "",
       // For master's/postgraduate targets the selected record IS the bachelor's degree.
       previousDegree: targetLevel === "MASTERS" || targetLevel === "DOCTORATE"
-        ? displayQualificationTitle(relevantQual)
+        ? formatQualification(displayQualificationTitle(relevantQual))
         : "",
     },
 
@@ -103,12 +134,15 @@ export function mapNormalizedToSop(profile: NormalizedStudentProfile): StudentDo
       // intake year, so it stays empty.
       duration: formatProgramDuration(activeProg?.durationYears, activeProg?.durationMonths),
       intakeMonth: formatIntakeMonths(activeProg?.intakes),
-      intakeYear: "",
+      intakeYear: parseIntakeYear(profile.sopForm?.intendedCountryIntake ?? ""),
       intakeText: formatIntakePhrase(activeProg?.intakes),
       consulate: visa?.consulate?.name || "",
       consulateCity: visa?.consulate?.city || "",
       consulateAddress: visa?.consulate?.address || "",
     },
+
+    // The student's own answers from the CRM SOP form. Empty when not answered; never invented.
+    story: sopFormToStory(profile.sopForm),
 
     career: {
       shortTermGoal: "", // Narrative goal; not fabricated
@@ -168,4 +202,19 @@ export function mapNormalizedToSop(profile: NormalizedStudentProfile): StudentDo
       returnDate: visa?.travel?.returnDate || "",
     },
   };
+}
+
+function sopFormToStory(form: NormalizedStudentProfile["sopForm"]) {
+  if (!form) return undefined;
+  const story = {
+    academicInterest: form.whyThisField,
+    whyProgram: form.whyThisProgram,
+    universityFacts: form.specificProfessorOrModule,
+    projects: form.relevantProjects,
+    achievements: form.academicAchievements,
+    challenges: form.challengesOvercome,
+    careerGoal: form.careerGoal,
+    gapReason: form.backlogsOrGaps,
+  };
+  return Object.fromEntries(Object.entries(story).filter(([, v]) => v)) as Record<string, string>;
 }

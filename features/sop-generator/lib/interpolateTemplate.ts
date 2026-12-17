@@ -19,6 +19,7 @@
  */
 
 import type { StudentDocumentContext } from "../types/sop-generator";
+import { deriveField } from "./academicStatement";
 
 /** The regex that matches {{any.path.here}} */
 const PLACEHOLDER_RE = /\{\{([a-zA-Z0-9_.]+)\}\}/g;
@@ -29,6 +30,10 @@ const PLACEHOLDER_RE = /\{\{([a-zA-Z0-9_.]+)\}\}/g;
  */
 export function resolvePath(obj: unknown, path: string): string | undefined {
   const segments = path.split(".");
+  // {{derived.*}}: wording computed from the record (tense, scale, board wording).
+  if (segments[0] === "derived" && segments.length === 2) {
+    return obj && typeof obj === "object" ? deriveField(obj as StudentDocumentContext, segments[1]) : undefined;
+  }
   let current: unknown = obj;
 
   for (const seg of segments) {
@@ -84,6 +89,12 @@ export interface InterpolateOptions {
    * list them in a "Missing Details" panel instead of showing them inside the letter.
    */
   omitMissing?: boolean;
+  /**
+   * If true, an optional segment `[[ … ]]` with an unresolved placeholder is dropped whole, but
+   * placeholders outside any segment still render as `[MISSING: path]`. Essential facts therefore
+   * stay visible (and block export) while optional sentences vanish instead of leaking a marker.
+   */
+  dropOptional?: boolean;
 }
 
 /**
@@ -122,6 +133,7 @@ export function interpolate(
   options?: InterpolateOptions
 ): string {
   const omit = Boolean(options?.omitMissing);
+  const dropOptional = omit || Boolean(options?.dropOptional);
 
   // Optional segments: dropped whole when omitting and anything inside is unresolved;
   // otherwise just unwrapped so placeholders behave exactly as before.
@@ -129,7 +141,7 @@ export function interpolate(
   let withSegments = template;
   for (let guard = 0; guard < 50 && INNERMOST_SEGMENT_RE.test(withSegments); guard++) {
     withSegments = withSegments.replace(INNERMOST_SEGMENT_RE, (_m, inner: string) => {
-      if (!omit) return inner;
+      if (!dropOptional) return inner;
       const allResolved = extractPlaceholders(inner).every((p) => resolvePath(ctx, p) !== undefined);
       return allResolved ? inner : "";
     });
@@ -145,7 +157,7 @@ export function interpolate(
     return neutral !== null ? neutral : `[MISSING: ${path}]`;
   });
 
-  return omit ? tidyAfterOmission(rendered) : rendered;
+  return dropOptional ? tidyAfterOmission(rendered) : rendered;
 }
 
 /**

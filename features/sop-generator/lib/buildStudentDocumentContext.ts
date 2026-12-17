@@ -130,3 +130,19 @@ export function buildStudentDocumentContext(): StudentDocumentContext {
     },
   };
 }
+
+/**
+ * An all-empty context with the same shape as the sample one. The workspace starts from this,
+ * never from the sample applicant, so no sample value (city, board, score, ...) can survive a
+ * merge into a real student's or application's document.
+ */
+export function buildEmptyStudentDocumentContext(): StudentDocumentContext {
+  const blank = (value: unknown): unknown => {
+    if (typeof value === "string") return "";
+    if (value && typeof value === "object") {
+      return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, blank(v)]));
+    }
+    return value;
+  };
+  return blank(buildStudentDocumentContext()) as StudentDocumentContext;
+}

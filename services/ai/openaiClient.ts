@@ -59,7 +59,7 @@ export function getOpenAiModels(): string[] {
 }
 
 function isTransient(errStr: string): boolean {
-  return /TIMEOUT|\b429\b|\b5\d\d\b|quota|rate limit|\b404\b|not found|model_not_found|overloaded/i.test(errStr);
+  return /TIMEOUT|NETWORK_ERROR|\b429\b|\b5\d\d\b|quota|rate limit|\b404\b|not found|model_not_found|overloaded/i.test(errStr);
 }
 
 class OpenAiError extends Error {
@@ -99,6 +99,9 @@ export class AiService {
       return json.choices?.[0]?.message?.content?.trim() || "";
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") throw new Error("TIMEOUT");
+      // fetch() throws a TypeError ("fetch failed") for connection problems such as a connect
+      // timeout, a reset or a DNS blip. They are temporary, so mark them for the next model.
+      if (err instanceof TypeError) throw new Error("NETWORK_ERROR");
       throw err;
     } finally {
       clearTimeout(timer);
@@ -170,7 +173,7 @@ export class AiService {
         error: { code: "AI_QUOTA_EXCEEDED", message: "OpenAI quota or rate limit exceeded. Please retry momentarily.", statusCode: 429 },
       };
     }
-    if (/\b5\d\d\b|overloaded/i.test(errMessage)) {
+    if (/\b5\d\d\b|overloaded|NETWORK_ERROR/i.test(errMessage)) {
       return {
         success: false,
         error: { code: "AI_UNAVAILABLE", message: "OpenAI is temporarily unavailable. Please try again shortly.", statusCode: 503 },

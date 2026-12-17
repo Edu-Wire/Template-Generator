@@ -29,7 +29,12 @@ export interface DocumentProfile {
   defaultPlan: ParagraphPlanItem[];
 }
 
-export const DOCUMENT_PROFILES: Record<DocumentType, DocumentProfile> = {
+type LegacyDocumentType = Exclude<
+  DocumentType,
+  "UNIVERSITY_SOP" | "VISA_SOP" | "COVER_LETTER"
+>;
+
+const LEGACY_PROFILES: Record<LegacyDocumentType, DocumentProfile> = {
   [DOCUMENT_TYPES.VISA_COVER_LETTER]: {
     type: DOCUMENT_TYPES.VISA_COVER_LETTER,
     title: "Student Visa Cover Letter",
@@ -273,6 +278,53 @@ export const DOCUMENT_PROFILES: Record<DocumentType, DocumentProfile> = {
       },
     ],
   },
+};
+
+/**
+ * Master prompt types carry their own structure inside the prompt (content matrix, length and
+ * shape rules), so they have no per-section default plan.
+ */
+function masterProfile(
+  type: DocumentType,
+  title: string,
+  allowedFinances: boolean
+): DocumentProfile {
+  return {
+    type,
+    title,
+    perspective: "first_person_applicant",
+    tone: "warm, specific, confident, simple English",
+    creativity: "MEDIUM",
+    temperature: 0.7,
+    expectedParagraphCount: 0,
+    allowedLogistics: false,
+    allowedFinances,
+    prohibitedContent: [
+      "Passport number or dates, date of birth, Aadhaar, PAN, parent phone or email",
+      "ITR or Form 16 by name",
+      "The hyphen or dash character",
+    ],
+    defaultPlan: [],
+  };
+}
+
+export const DOCUMENT_PROFILES: Record<DocumentType, DocumentProfile> = {
+  ...LEGACY_PROFILES,
+  [DOCUMENT_TYPES.UNIVERSITY_SOP]: masterProfile(
+    DOCUMENT_TYPES.UNIVERSITY_SOP,
+    "University Statement of Purpose",
+    false
+  ),
+  [DOCUMENT_TYPES.VISA_SOP]: masterProfile(
+    DOCUMENT_TYPES.VISA_SOP,
+    "Visa Statement of Purpose",
+    true
+  ),
+  [DOCUMENT_TYPES.COVER_LETTER]: masterProfile(
+    DOCUMENT_TYPES.COVER_LETTER,
+    "Cover Letter",
+    false
+  ),
 };
 
 export function getDocumentProfile(type: DocumentType): DocumentProfile {

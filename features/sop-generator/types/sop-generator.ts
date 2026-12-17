@@ -95,6 +95,11 @@ export interface TemplateSection {
   /** Whether the section supports AI regeneration (Phase 2+). */
   regeneratable?: boolean;
   /**
+   * True when the default wording is the same for every student. A University SOP cannot be
+   * exported while such a section still has its default wording.
+   */
+  genericWording?: boolean;
+  /**
    * For HYBRID sections: the factual data that anchors the narrative.
    * These values are NEVER AI-generated and are displayed separately.
    */
@@ -174,6 +179,8 @@ export interface StudentDocumentContext {
     percentage: string;
     previousDegree?: string;
     favoriteSubjects?: string;
+    /** Scale of the score from the CRM ("10", "4", "percentage"); used to print 6.65/10 CGPA. */
+    gradingScale?: string;
   };
 
   tests: {
@@ -290,6 +297,19 @@ export interface StudentDocumentContext {
     relevantExperience?: string;
     strengths?: string;
     futureVision?: string;
+    /** Counsellor inputs (see lib/counsellorInputs.ts). Saved with the draft, per application. */
+    hometown?: string;
+    /** The CRM city, kept while a counsellor hometown overrides student.city. */
+    crmCity?: string;
+    fieldSwitchReason?: string;
+    whyProgram?: string;
+    universityFacts?: string;
+    projects?: string;
+    achievements?: string;
+    extracurriculars?: string;
+    challenges?: string;
+    whyCountry?: string;
+    gapReason?: string;
   };
 }
 

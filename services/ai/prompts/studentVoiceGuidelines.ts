@@ -232,7 +232,7 @@ SECTION: WHY THIS UNIVERSITY ("${destination.university}" in ${destination.city}
 Target length: 85–115 words.
 Focus strictly on:
 1. Why this university fits the student's chosen degree in "${destination.course}".
-2. 1–2 verified characteristics (e.g., well-structured curriculum, experienced faculty, modern laboratories or learning resources, international student community).
+2. 1–2 verified characteristics (e.g., well-structured curriculum, only features supplied in the verified context or learning resources, international student community).
 3. What the student personally hopes to gain from studying at this specific institution.
 CRITICAL RULES:
 - Avoid exaggerated marketing praise. Do NOT write "world-renowned prestigious institution offering unparalleled excellence" or "beacon of academic scholarship".
@@ -240,7 +240,7 @@ CRITICAL RULES:
 
     case "why-italy":
       return `
-SECTION: WHY THIS COUNTRY (${destination.country || "Italy"} / ${destination.city || "the host city"})
+SECTION: WHY THIS COUNTRY (${destination.country || "the destination country"} / ${destination.city || "the host city"})
 Target length: 75–100 words.
 Focus strictly on practical academic reasoning:
 1. Academic learning environment and European degree framework (recognized globally).
@@ -452,15 +452,15 @@ ${
   const verifiedStudentContext = `
 VERIFIED STUDENT CONTEXT (PRESERVE ALL FACTS EXACTLY):
 - Full Name: ${student.fullName || "Applicant"}
-- Nationality / Home Country: ${student.nationality || "Indian"}, ${student.country || "India"}
-- Previous Qualification: ${academics.latestQualification || "Higher Secondary"} from ${academics.institution || "School/College"} (${academics.board || "CBSE"}, ${academics.completionYear || ""})
-- Previous Academic Stream / Subjects: ${academics.subjects || "Core Subjects"}
-- Previous Score / Result: ${academics.percentage || "Merit"} (Preserve exact percentage without rounding)
+- Nationality / Home Country: ${student.nationality}, ${student.country || "India"}
+- Previous Qualification: ${academics.latestQualification || "previous qualification not provided"} from ${academics.institution || "the institution (name not provided)"} (${academics.board || "board not provided"}, ${academics.completionYear || ""})
+- Previous Academic Stream / Subjects: ${academics.subjects || "not provided, do not name any subjects"}
+- Previous Score / Result: ${academics.percentage || "not provided, do not state any score"} (Preserve exact percentage without rounding)
 - Language Proficiency: IELTS Overall ${context.tests?.ielts?.overall || "N/A"} (L: ${context.tests?.ielts?.listening || "N/A"}, R: ${context.tests?.ielts?.reading || "N/A"}, W: ${context.tests?.ielts?.writing || "N/A"}, S: ${context.tests?.ielts?.speaking || "N/A"})
 - Target Course & Degree: ${destination.degreeLevel || "Degree"} in "${destination.course || ""}" (${destination.duration || "Full-time"})
 - Target University: "${destination.university || ""}", ${destination.city || "City"}, ${destination.country || "Destination Country"}
-${intakeLine}- Career Aspirations: ${career?.shortTermGoal || "Work in the field"}${career?.longTermGoal ? `; ${career.longTermGoal}` : ""}
-${isUniversitySop ? "" : `- Return Intention: ${career?.returnIntention || "Return home immediately after graduation"}\n- Sponsor: ${sponsor?.name || "Parents"} (${sponsor?.relationship || "Father"}${sponsor?.occupation ? `, ${sponsor.occupation}` : ""})`}
+${intakeLine}- Career Aspirations: ${career?.shortTermGoal || "not provided, keep goals general and do not invent a job role or employer"}${career?.longTermGoal ? `; ${career.longTermGoal}` : ""}
+${isUniversitySop ? "" : `- Return Intention: ${career?.returnIntention || "not provided, do not promise a return plan"}\n- Sponsor: ${sponsor?.name || "not provided"} (${sponsor?.relationship || "Father"}${sponsor?.occupation ? `, ${sponsor.occupation}` : ""})`}
 `.trim();
 
   // Mode: "rewrite-natural"
@@ -484,8 +484,9 @@ REWRITE RULES:
 2. Replace inflated wording with sincere, clear, professional student English (e.g. "My interest in technical subjects grew during my higher secondary studies...", "I chose this course because...").
 3. PRESERVE EVERY FACT: Keep every single score (${academics.percentage || ""}), qualification, subject, institution, course name ("${destination.course}"), university name ("${destination.university}"), city, country, and personal detail intact.
 4. ZERO NEW FACTS: Do NOT add any new facts, projects, experiences, or stories not present in the draft or verified context.
-5. Realistic Rhythm: Mix short, medium, and occasional longer sentences.
-6. Tone: Serious, motivated, respectful, and authentic student.
+5. SPELLING AND REPETITION: Use British English (programme, organisation, specialise). Do not repeat a score, institution or qualification already stated in another paragraph; each paragraph must add a new fact. Never invent university facilities, faculty, rankings or opportunities.
+6. Realistic Rhythm: Mix short, medium, and occasional longer sentences.
+7. Tone: Serious, motivated, respectful, and authentic student.
 
 ${levelInfo.guidance}
 

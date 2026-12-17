@@ -11,7 +11,7 @@
 
 import type { SopTemplate } from "../types/sop-generator";
 import type { StudentDocumentContext } from "../types/sop-generator";
-import { buildStudentDocumentContext } from "./buildStudentDocumentContext";
+import { buildStudentDocumentContext, buildEmptyStudentDocumentContext } from "./buildStudentDocumentContext";
 
 // ---------------------------------------------------------------------------
 // Application record
@@ -54,4 +54,9 @@ export { getTemplate };
  */
 export function getStudentDocumentContext(): StudentDocumentContext {
   return buildStudentDocumentContext();
+}
+
+/** Blank context for a workspace with no student loaded (never the sample applicant). */
+export function getEmptyStudentDocumentContext(): StudentDocumentContext {
+  return buildEmptyStudentDocumentContext();
 }

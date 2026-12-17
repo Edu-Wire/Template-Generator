@@ -39,6 +39,10 @@ export function isTwelfthRecord(q: NormalizedQualification): boolean {
 }
 
 /** True when the record is a school-level (10th/12th) entry. */
+export function isSchoolLevelRecord(q: NormalizedQualification): boolean {
+  return isSchoolRecord(q);
+}
+
 function isSchoolRecord(q: NormalizedQualification): boolean {
   return isSchoolLevel(q.levelOfStudy, q.qualification) || is10thLevel(q.levelOfStudy);
 }

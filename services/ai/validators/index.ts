@@ -13,4 +13,5 @@ export * from "./genericPhraseValidator";
 export * from "./languageDensityValidator";
 export * from "./blockingValidator";
 export * from "./qualityScorer";
+export * from "./masterOutputValidator";
 

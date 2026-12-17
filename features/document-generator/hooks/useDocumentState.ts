@@ -215,6 +215,8 @@ export function useDocumentState() {
       dispatch({ type: "RESET_SECTION_ORDER" }),
     deleteSection: (sectionKey: string) =>
       dispatch({ type: "DELETE_SECTION", payload: sectionKey }),
+    updateCustomSectionContent: (id: string, content: string) =>
+      dispatch({ type: "UPDATE_CUSTOM_SECTION", payload: { id, content } }),
 
     // --- Reset --------------------------------------------------------------
     reset: useCallback(() => dispatch({ type: "RESET" }), [dispatch]),

@@ -56,6 +56,8 @@ export type DocumentAction =
   | { type: "SET_SECTION_ORDER"; payload: string[] }
   | { type: "RESET_SECTION_ORDER" }
   | { type: "DELETE_SECTION"; payload: string }
+  // Inline edit of a user-defined (custom) section's text content
+  | { type: "UPDATE_CUSTOM_SECTION"; payload: { id: string; content: string } }
   // Repeatable list sections (education, recommendations, languages, skills,
   // hobbies, volunteering, …)
   | ListAction
@@ -178,6 +180,14 @@ export function documentReducer(
 
       return { ...state, ...clearedPatch };
     }
+
+    case "UPDATE_CUSTOM_SECTION":
+      return {
+        ...state,
+        customSections: (state.customSections ?? []).map((c) =>
+          c.id === action.payload.id ? { ...c, content: action.payload.content } : c
+        ),
+      };
 
     // --- Repeatable list sections ----------------------------------------------
     case "ADD_LIST_ITEM": {

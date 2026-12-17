@@ -50,7 +50,7 @@ export class SopDocumentGenerator implements DocumentGenerator {
     const sectionStatuses: Record<string, ReviewStatus> = {};
 
     for (const sec of template.sections) {
-      sectionContents[sec.id] = interpolate(sec.content, sopContext);
+      sectionContents[sec.id] = interpolate(sec.content, sopContext, { dropOptional: true });
       sectionStatuses[sec.id] = "NEEDS_REVIEW";
     }
 

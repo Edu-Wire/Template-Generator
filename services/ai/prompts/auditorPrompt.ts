@@ -30,6 +30,23 @@ export interface AuditorIssue {
   paragraphIndex?: number;
 }
 
+/**
+ * Repair prompt for master prompt documents. Fixes only the listed problems and keeps the rest of
+ * the document, the Counsellor notes part included, as written.
+ */
+export function buildMasterRepairPrompt(params: {
+  fullOutput: string;
+  problems: string[];
+}): string {
+  return `The text below is a finished document followed by "Counsellor notes". It breaks these rules:
+${params.problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}
+
+Rewrite it so none of these problems remain. Change only what is needed. Keep every other sentence, the order, the facts and the "Counsellor notes" section. Do not add new facts. Do not use the hyphen or dash character anywhere. Return the full corrected text only.
+
+TEXT:
+${params.fullOutput}`;
+}
+
 export function buildAuditorPrompt(params: {
   documentType: string;
   originalDraft: string;

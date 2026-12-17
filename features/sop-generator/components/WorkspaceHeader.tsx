@@ -157,6 +157,8 @@ interface WorkspaceHeaderProps {
   onToggleStoryStructure?: () => void;
   isAiAssistantOpen?: boolean;
   onToggleAiAssistant?: () => void;
+  /** Opens the full document generator (document type and word limit). */
+  onOpenMasterDocument?: () => void;
 }
 
 const DOC_STATUS_LABELS: Record<string, { label: string; colors: string }> = {
@@ -208,6 +210,7 @@ export function WorkspaceHeader({
   onToggleStoryStructure,
   isAiAssistantOpen = false,
   onToggleAiAssistant,
+  onOpenMasterDocument,
 }: WorkspaceHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -478,6 +481,20 @@ export function WorkspaceHeader({
             >
               <SparklesIcon className="w-3.5 h-3.5 text-purple-600" />
               <span className="hidden sm:inline">Admissions AI</span>
+            </button>
+          )}
+
+          {/* Full AI document (document type + word limit) */}
+          {onOpenMasterDocument && (
+            <button
+              type="button"
+              id="sop-open-master-document-btn"
+              onClick={onOpenMasterDocument}
+              className="h-8 px-2.5 rounded-lg border border-slate-200/90 bg-white text-slate-600 hover:bg-slate-50 text-xs font-medium transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer"
+              title="Generate a complete University SOP, Visa SOP or Cover Letter"
+            >
+              <DocumentTextIcon className="w-3.5 h-3.5 text-slate-500" />
+              <span className="hidden sm:inline">Full Document</span>
             </button>
           )}
 

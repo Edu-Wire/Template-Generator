@@ -5,6 +5,7 @@
  * the DOCX exporter. Cover letters use the same section layout as the PDF/DOCX routes.
  */
 
+import { polishSopText } from "@/features/sop-generator/lib/polishSopText";
 import { buildCoverLetterLayout } from "@/lib/export/coverLetterLayout";
 
 export function docSectionsToHtml(
@@ -23,6 +24,7 @@ export function docSectionsToHtml(
     );
 
   const fmt = (text: string) => text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  const plain = (text: string) => polishSopText(text);
 
   if (isCoverLetter) {
     // Shared with the PDF/DOCX exporters: each section lands in exactly one slot
@@ -78,7 +80,8 @@ export function docSectionsToHtml(
         s.content
           .split("\n\n")
           .filter((para) => para.trim().length > 0) // a section with nothing left renders nothing
-          .map((para) => `<p style="text-align: justify">${fmt(para).replace(/\n/g, "<br/>")}</p>`)
+          // Plain text: the name and CRM facts in an SOP are not bold.
+          .map((para) => `<p style="text-align: justify">${plain(para).replace(/\n/g, "<br/>")}</p>`)
           .join("")
       )
       .join("");

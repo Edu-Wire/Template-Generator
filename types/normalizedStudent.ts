@@ -119,6 +119,21 @@ export interface NormalizedAppliedProgram {
 // Main Unified Profile
 // ---------------------------------------------------------------------------
 
+/** Answers from the CRM SOP form (student.masterInfo). Empty string means not answered. */
+export interface NormalizedSopForm {
+  intendedUniversityProgram: string;
+  degreeLevel: string;
+  intendedCountryIntake: string;
+  whyThisProgram: string;
+  careerGoal: string;
+  specificProfessorOrModule: string;
+  whyThisField: string;
+  relevantProjects: string;
+  challengesOvercome: string;
+  academicAchievements: string;
+  backlogsOrGaps: string;
+}
+
 export interface NormalizedStudentProfile {
   /** Metadata regarding data source and fetch timestamp */
   meta: {
@@ -166,6 +181,9 @@ export interface NormalizedStudentProfile {
     };
     achievements?: NormalizedAchievement[];
   };
+
+  /** The student's own SOP form answers, when the CRM holds any. */
+  sopForm?: NormalizedSopForm;
 
   /** Professional / work history (Resume primary) */
   workExperience: NormalizedWorkExperience[];

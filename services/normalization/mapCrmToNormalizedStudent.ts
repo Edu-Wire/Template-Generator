@@ -10,6 +10,7 @@
  * 3. All applied programs are preserved in `applications.all[]`.
  */
 
+import { mapSopForm } from "./mapSopForm";
 import type {
   CrmSnapshot,
   CrmAcademicQualification,
@@ -799,6 +800,7 @@ export function mapCrmToNormalizedStudent(
       latest,
       achievements: achievements.length > 0 ? achievements : undefined,
     },
+    sopForm: mapSopForm(snapshot),
     workExperience,
     tests: {
       english: englishTest,

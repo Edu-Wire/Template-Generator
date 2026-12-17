@@ -14,6 +14,8 @@
  * Supports live HTML export from the editor as well as structured sections.
  */
 
+import { polishSopText } from "@/features/sop-generator/lib/polishSopText";
+import { toDisplayName } from "@/services/normalization/formatNames";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/session";
 import { attachmentDisposition, InvalidJsonError, readJsonBody, RequestTooLargeError } from "@/lib/http/requestLimits";
@@ -275,13 +277,14 @@ export async function POST(req: NextRequest) {
               new Paragraph({
                 alignment: AlignmentType.JUSTIFIED,
                 spacing: { after: 140, line: 260 },
-                children: markdownToRuns(p, defaultFont, 22),
+                // Plain text: the name and CRM facts in an SOP are not bold.
+                children: markdownToRuns(polishSopText(p), defaultFont, 22),
               })
             );
           }
         }
 
-        const signerName = (studentName || "").trim();
+        const signerName = toDisplayName(studentName);
         docChildren.push(
           new Paragraph({
             alignment: AlignmentType.LEFT,

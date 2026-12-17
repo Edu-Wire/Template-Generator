@@ -34,10 +34,68 @@ import { buildWriterPrompt, buildAuditorPromptPayload } from "./promptBuilder";
 import { aiService } from "../openaiClient";
 import { AuditorIssue } from "../prompts/auditorPrompt";
 import { DOCUMENT_LENGTH_TARGETS } from "../config/writingRules";
+import { isMasterPromptDocumentType } from "../config/documentTypes";
+import { splitCounsellorNotes } from "../prompts/fillMasterPrompt";
+import { buildMasterRepairPrompt } from "../prompts/auditorPrompt";
+import type { CanonicalDocumentData } from "../documents/canonicalDocument";
+import {
+  removeDashes,
+  repairableIssues,
+  validateMasterOutput,
+} from "../validators/masterOutputValidator";
+
+import {
+  blockingQualityIssues,
+  validateDocumentQuality,
+  type QualityContext,
+  type QualityIssue,
+} from "../validators/masterQualityValidator";
+import { lookupUniversityCity } from "@/services/normalization/universityCity";
+
+/** The facts a finished document may state, gathered from the canonical data. */
+export function buildQualityContext(data: CanonicalDocumentData): QualityContext {
+  const extras = data.masterExtras ?? {};
+  const history = data.academicHistory ?? [];
+  const scoreTexts = [
+    ...history.map((r) => r.score),
+    data.education.percentage,
+    data.education.gpa,
+    ...Object.values(extras),
+    ...data.achievements,
+    ...data.projects.map((p) => [p.title, p.description].filter(Boolean).join(" ")),
+  ].filter((s): s is string => Boolean(s));
+  const factTexts = [
+    ...Object.values(extras),
+    ...data.achievements,
+    ...data.additionalFacts,
+    ...data.projects.map((p) => [p.title, p.technologies, p.description].filter(Boolean).join(" ")),
+    ...data.workExperience.map((w) => [w.organisation, w.position].filter(Boolean).join(" ")),
+    ...history.flatMap((r) => [r.institution, r.boardOrUniversity, r.qualification]),
+    data.university.officialName,
+    data.university.department ?? "",
+    data.course.officialName,
+  ].filter(Boolean);
+  const limit = Number.parseInt(extras.word_limit ?? "", 10);
+  return {
+    universityName: data.university.officialName || undefined,
+    courseName: data.course.officialName || undefined,
+    universityCity: data.university.city || lookupUniversityCity(data.university.officialName) || undefined,
+    studentCities: [data.applicant.city, extras.birth_city].filter((c): c is string => Boolean(c)),
+    allowedScores: scoreTexts,
+    allowedFacts: factTexts,
+    wordLimit: Number.isFinite(limit) && limit > 0 ? limit : undefined,
+  };
+}
 
 export interface GenerateDocumentSuccessResponse {
   status: "SUCCESS";
   document: string;
+  /** Part 2 of a master prompt document. Show it in the CRM only; never export it. */
+  counsellorNotes?: string[];
+  /** Output quality checks. Blocking ones stop export until the text is fixed. */
+  qualityIssues?: QualityIssue[];
+  /** What those checks compared against, so an edited text can be re-checked in the browser. */
+  qualityContext?: QualityContext;
   warnings: string[];
   quality: WritingQualityReport;
   metadata: {
@@ -85,6 +143,151 @@ export type GenerateDocumentResult =
   | GenerateDocumentConflictResponse
   | GenerateDocumentErrorResponse;
 
+/** Longest wait for a master prompt document (a 1400 word visa SOP plus notes is a long answer). */
+const MASTER_PROMPT_TIMEOUT_MS = 60000;
+
+/**
+ * Master prompt pipeline:
+ *  1. fill the master prompt (empty fields become NOT_PROVIDED)
+ *  2. one writer call at the profile temperature (about 0.7)
+ *  3. remove hyphens and dashes in code, split off the "Counsellor notes"
+ *  4. check the document against the hard rules; one repair call if a blocking rule is broken
+ *  5. return NEEDS_REVIEW if a blocking rule is still broken, otherwise the document
+ */
+async function generateFromMasterPrompt(
+  routed: ReturnType<typeof routeDocumentRequest>
+): Promise<GenerateDocumentResult> {
+  const { documentType, profile, canonicalData, plan } = routed;
+
+  const payload = buildWriterPrompt({ documentType, canonicalData, plan, examples: [] });
+  const writerResult = await aiService.generate({
+    systemInstruction: payload.systemInstruction,
+    prompt: payload.userPrompt,
+    temperature: profile.temperature,
+    timeoutMs: MASTER_PROMPT_TIMEOUT_MS,
+  });
+  if (!writerResult.success) {
+    return { status: "ERROR", document: null, error: writerResult.error };
+  }
+
+  let modelUsed = writerResult.model;
+  let passesUsed: 1 | 2 = 1;
+  let split = splitCounsellorNotes(removeDashes(writerResult.text));
+  let issues = validateMasterOutput(split.document, canonicalData);
+  const qualityContext = buildQualityContext(canonicalData);
+  let qualityIssues = validateDocumentQuality(split.document, qualityContext);
+
+  const toRepair = [
+    ...repairableIssues(issues).map((i) => i.message),
+    ...blockingQualityIssues(qualityIssues).map((i) => i.message),
+  ];
+  if (toRepair.length > 0) {
+    const repairResult = await aiService.generate({
+      systemInstruction: payload.systemInstruction,
+      prompt: buildMasterRepairPrompt({
+        fullOutput: removeDashes(writerResult.text),
+        problems: toRepair,
+      }),
+      temperature: 0.2,
+      timeoutMs: MASTER_PROMPT_TIMEOUT_MS,
+    });
+    if (repairResult.success && repairResult.text.length > 50) {
+      split = splitCounsellorNotes(removeDashes(repairResult.text));
+      issues = validateMasterOutput(split.document, canonicalData);
+      qualityIssues = validateDocumentQuality(split.document, qualityContext);
+      modelUsed = repairResult.model;
+      passesUsed = 2;
+    }
+  }
+
+  const blockingResult = validateBlockingPlaceholders(split.document);
+  const stillBlocking = issues.filter((i) => i.blocking);
+  if (stillBlocking.length > 0 || blockingResult.isBlocked) {
+    return {
+      status: "NEEDS_REVIEW",
+      document: null,
+      conflicts: [
+        ...stillBlocking.map((i) => ({
+          field: i.type,
+          values: [i.matchedText],
+          message: i.message,
+        })),
+        ...blockingResult.issues.map((i) => ({
+          field: i.field || i.type,
+          values: [i.matchedText],
+          message: i.message,
+        })),
+      ],
+      message: "The generated document broke a hard rule and needs review before export.",
+    };
+  }
+
+  // Informational quality report. Locked facts are not enforced here: the content matrix decides
+  // which facts a document may carry, so a fact that is left out on purpose is not an error.
+  const document = split.document;
+  const lockedResult = validateLockedFacts(document, []);
+  const repetitionResult = validateRepetition(document, {
+    universityName: canonicalData.university.officialName,
+    courseName: canonicalData.course.officialName,
+  });
+  const sentenceResult = validateSentenceLengths(document, documentType);
+  const clicheResult = validateGenericPhrases(document);
+  const densityResult = validateLanguageDensity(document);
+  const paragraphs = document.split(/\n\s*\n/).filter((p) => p.trim().length > 0);
+
+  const quality = computeWritingQualityReport({
+    text: document,
+    lockedResult,
+    repetitionResult,
+    sentenceResult,
+    clicheResult,
+    densityResult,
+    blockingResult,
+    paragraphCount: paragraphs.length,
+    expectedParagraphCount: profile.expectedParagraphCount,
+  });
+
+  const warnings = [
+    ...issues.map((i) => i.message),
+  ];
+
+  const wordLimit = Number.parseInt(canonicalData.masterExtras?.word_limit ?? "", 10);
+  const words = document.split(/\s+/).filter(Boolean).length;
+  if (Number.isFinite(wordLimit) && wordLimit > 0 && words > wordLimit * 1.15) {
+    warnings.push(`The document has ${words} words, above the ${wordLimit} word limit.`);
+  }
+
+  return {
+    status: "SUCCESS",
+    document,
+    counsellorNotes: split.counsellorNotes,
+    qualityIssues,
+    qualityContext,
+    warnings,
+    quality,
+    metadata: {
+      documentType,
+      studentName: canonicalData.applicant.name,
+      targetUniversity: canonicalData.university.officialName,
+      targetCourse: canonicalData.course.officialName,
+      usedExampleIds: [],
+      passesUsed,
+      modelUsed,
+      validation: {
+        lockedFactsTotal: 0,
+        lockedFactsMatched: 0,
+        lockedFactsValid: true,
+        clichesFound: clicheResult.totalClichesFound,
+        evaluativeWordsFound: densityResult.totalEvaluativeWords,
+        abstractWordsFound: densityResult.totalAbstractWords,
+        repetitionIssues: repetitionResult.issues.length,
+        longSentencesFound: sentenceResult.issues.length,
+        isExportBlocked: false,
+      },
+    },
+  };
+}
+
 export async function generateDocument(
   input: NormalizationInput
 ): Promise<GenerateDocumentResult> {
@@ -116,6 +319,11 @@ export async function generateDocument(
       conflicts: conflictReport.conflicts,
       message: `Pre-generation conflict check failed: ${conflictReport.conflicts.map((c) => c.message).join("; ")}`,
     };
+  }
+
+  // Master prompt types (UNIVERSITY_SOP, VISA_SOP, COVER_LETTER) use their own pipeline.
+  if (isMasterPromptDocumentType(documentType)) {
+    return generateFromMasterPrompt(routed);
   }
 
   // ── Step 3: Extract Locked Facts ─────────────────────────────────────────

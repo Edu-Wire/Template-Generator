@@ -279,7 +279,7 @@ export function hydrateDocumentFromSnapshot(
         ? renderSopSections(sopContext)
         : template.sections.map((sec) => ({
             heading: sec.title,
-            content: interpolate(sec.content, sopContext),
+            content: interpolate(sec.content, sopContext, { dropOptional: true }),
           }));
 
     const totalWords = sections.reduce(

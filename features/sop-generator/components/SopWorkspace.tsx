@@ -1,5 +1,8 @@
 "use client";
 
+import { sopFilenameYear } from "../lib/academicStatement";
+import { polishSopText } from "../lib/polishSopText";
+import { toDisplayName } from "@/services/normalization/formatNames";
 import { useState, useMemo, useCallback, useEffect } from "react";
 import type {
   ReviewStatus,
@@ -17,13 +20,18 @@ import { DocumentPreview } from "./DocumentPreview";
 import { SopDocumentLetter } from "./SopDocumentLetter";
 import { StudentDetailsModal } from "./StudentDetailsModal";
 import type { SopStudentLoadedPayload } from "./SopStudentLoader";
-import { getApplication, getStudentDocumentContext } from "../lib/applicationService";
+import { getApplication, getEmptyStudentDocumentContext } from "../lib/applicationService";
+import { stripBoardNames } from "@/services/normalization/boardNames";
+import { describeAlignmentUnknown, getSopExportBlockers } from "../lib/exportReadiness";
 import { getDefaultTemplate, getTemplate } from "../lib/templateRegistry";
 import { validateDocumentContext, hasErrors } from "../lib/validateDocumentContext";
 import { interpolate, findMissingMarkers } from "../lib/interpolateTemplate";
 import { useSopPdfGenerator } from "../hooks/useSopPdfGenerator";
+import { buildSopFilename } from "../pdf/generateSopPdf";
 import { AppHeader } from "@/components/common/AppHeader";
 import { SopDraftsModal } from "./SopDraftsModal";
+import { MasterDocumentModal } from "./MasterDocumentModal";
+import { distributeParagraphsToSections } from "../lib/formatSopLetter";
 import { getAllDrafts, saveDraft } from "../lib/sopDraftStorage";
 import { findDraftForProgram, formatProgramLabel, resolveSelectedProgram } from "../lib/programSelection";
 import { calculateDocumentWordCount } from "../lib/wordCount";
@@ -95,7 +103,8 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
     return getDefaultTemplate(activeDocumentType);
   }, [activeDocumentType, initialDraft]);
 
-  const testCtx = useMemo(() => getStudentDocumentContext(), []);
+  // Blank base context: the sample applicant must never seed a real student's document.
+  const testCtx = useMemo(() => getEmptyStudentDocumentContext(), []);
   const sections = template.sections;
   const firstSectionId = sections.slice().sort((a, b) => a.order - b.order)[0]?.id ?? null;
 
@@ -346,6 +355,7 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
   const [docApproved, setDocApproved] = useState(initialDraft?.docApproved ?? false);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(initialDraft?.id ?? null);
   const [draftsModalOpen, setDraftsModalOpen] = useState(false);
+  const [masterDocumentOpen, setMasterDocumentOpen] = useState(false);
   const [draftCount, setDraftCount] = useState(0);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [regeneratingSectionId, setRegeneratingSectionId] = useState<string | null>(null);
@@ -453,7 +463,11 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
   }, []);
 
   // Derived state
-  const requiredSections = sections.filter((s) => s.required);
+  // A section the counsellor left empty (for example after applying a short AI letter) is not
+  // part of the letter, so it does not need approval.
+  const requiredSections = sections.filter(
+    (s) => s.required && (sectionContents[s.id] ?? s.content).trim() !== ""
+  );
   const approvedCount = requiredSections.filter(
     (s) => sectionStatuses[s.id] === "APPROVED"
   ).length;
@@ -582,7 +596,7 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
       const normalized = mapCrmToNormalizedStudent(selectedStudentData, { source: crmSource });
       const sopCtx = mapNormalizedToSop(normalized);
       const dataSource: DataSource = "live-crm";
-      const studentName = normalized.personal.fullName || "Student";
+      const studentName = toDisplayName(normalized.personal.fullName) || "Student";
       const activeProgId =
         normalized.applications.activeProgramId ||
         normalized.applications.all[0]?.id ||
@@ -641,8 +655,9 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
           if (topEdu.institution?.trim()) {
             sopCtx.academics.institution = topEdu.institution.trim();
           }
-          if (topEdu.fieldOfStudy?.trim()) {
-            sopCtx.academics.subjects = topEdu.fieldOfStudy.trim();
+          // For school entries the resume stores the BOARD in fieldOfStudy; a board is not a subject.
+          if (stripBoardNames(topEdu.fieldOfStudy)) {
+            sopCtx.academics.subjects = stripBoardNames(topEdu.fieldOfStudy);
           }
           if (topEdu.endDate?.trim()) {
             sopCtx.academics.completionYear = topEdu.endDate.trim().slice(0, 4);
@@ -711,7 +726,7 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
                 ...next.academics,
                 latestQualification: topEdu.qualification || next.academics.latestQualification,
                 institution: topEdu.institution || next.academics.institution,
-                subjects: topEdu.fieldOfStudy || next.academics.subjects,
+                subjects: stripBoardNames(topEdu.fieldOfStudy) || next.academics.subjects,
                 completionYear: topEdu.endDate ? topEdu.endDate.slice(0, 4) : next.academics.completionYear,
               };
             }
@@ -972,6 +987,88 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
     }
   }
 
+  /**
+   * Puts a University SOP written by the master prompt into the SOP sections, so the workspace
+   * preview and the PDF and Word downloads show it. Paragraphs fill the sections in order; the
+   * sections left over stay empty and are left out of the letter.
+   */
+  function handleApplyMasterDocument(paragraphs: string[]) {
+    if (paragraphs.length === 0) return;
+
+    // Never silently replace work: if the SOP has edits, keep a separate backup draft first, and
+    // detach from the draft being edited so the next Save cannot overwrite it either.
+    const hasSopEdits = getDefaultTemplate("UNIVERSITY_SOP").sections.some(
+      (s) =>
+        (sectionContentsByType.UNIVERSITY_SOP?.[s.id] ?? s.content) !== s.content ||
+        (sectionStatusesByType.UNIVERSITY_SOP?.[s.id] ?? "NOT_REVIEWED") !== "NOT_REVIEWED"
+    );
+    if (hasSopEdits) {
+      const backup = {
+        studentId: selectedStudentId || undefined,
+        programId: selectedProgramId || undefined,
+        studentName: `${loadedStudentName || application.studentName} (backup before AI letter)`,
+        course: ctx.destination.course || "General Course",
+        university: ctx.destination.university || "Target University",
+        templateId: getDefaultTemplate("UNIVERSITY_SOP").id,
+        documentType: "UNIVERSITY_SOP" as const,
+        sectionContents: sectionContentsByType.UNIVERSITY_SOP ?? {},
+        sectionStatuses: sectionStatusesByType.UNIVERSITY_SOP ?? {},
+        docApproved,
+        ctx,
+        currentSource,
+        loadedStudentName,
+      };
+      try {
+        saveDraft(backup);
+      } catch {
+        // Local backup failed (storage full or blocked): do not replace the work.
+        setAiBannerNotice({
+          type: "error",
+          message: "Could not back up your current SOP, so the AI letter was not applied. Save a draft first.",
+        });
+        return;
+      }
+      fetch("/api/sop/drafts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(backup),
+      }).catch(() => undefined);
+      setActiveDraftId(null);
+    }
+
+    const sopSections = [...getDefaultTemplate("UNIVERSITY_SOP").sections].sort(
+      (a, b) => a.order - b.order
+    );
+    const mapped = distributeParagraphsToSections(
+      paragraphs,
+      sopSections.map((s) => s.id)
+    );
+
+    setActiveDocumentType("UNIVERSITY_SOP");
+    setCanvasEditingSectionId(null);
+    setSectionContentsByType((prev) => ({
+      ...prev,
+      UNIVERSITY_SOP: { ...prev.UNIVERSITY_SOP, ...mapped },
+    }));
+    setSectionStatusesByType((prev) => ({
+      ...prev,
+      UNIVERSITY_SOP: {
+        ...prev.UNIVERSITY_SOP,
+        ...Object.fromEntries(
+          sopSections.map((s) => [s.id, (mapped[s.id] ? "NEEDS_REVIEW" : "NOT_REVIEWED") as ReviewStatus])
+        ),
+      },
+    }));
+    setDocApproved(false);
+    setSelectedSectionId(sopSections[0]?.id ?? null);
+    setAiBannerNotice({
+      type: "success",
+      message: "AI letter applied. Review each section before approving.",
+    });
+    setSavedNoticeText("✓ AI letter applied to the SOP");
+    setTimeout(() => setSavedNoticeText(null), 3500);
+  }
+
   async function handleRegenerateSection(
     sectionId: string,
     mode: "generate" | "rewrite-natural" = "generate"
@@ -1115,6 +1212,12 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
   }
 
   async function handleGenerateAllAi() {
+    // A University SOP is written as one connected letter by the master prompt (with the word
+    // limit and the counsellor details), not section by section from the fixed template.
+    if (activeDocumentType === "UNIVERSITY_SOP") {
+      setMasterDocumentOpen(true);
+      return;
+    }
     const aiSections = sections.filter((s) => s.regeneratable);
     if (aiSections.length === 0 || isGeneratingAllAi) return;
 
@@ -1327,7 +1430,7 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
     const seen = new Set<string>();
     const list: { label: string; field: string; fallbackText: string }[] = [];
     for (const section of sections) {
-      const rendered = interpolate(sectionContents[section.id] ?? section.content, ctx);
+      const rendered = interpolate(sectionContents[section.id] ?? section.content, ctx, { dropOptional: true });
       for (const field of findMissingMarkers(rendered)) {
         if (seen.has(field)) continue;
         seen.add(field);
@@ -1343,10 +1446,37 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
   }, [sections, sectionContents, ctx]);
 
   const [showFallbackNoticeModal, setShowFallbackNoticeModal] = useState(false);
+  const [showExportBlockedModal, setShowExportBlockedModal] = useState(false);
   const [pendingExport, setPendingExport] = useState<(() => Promise<void>) | null>(null);
 
-  /** Runs an export, or first shows the missing-data warning when any field is unresolved. */
+  // A University SOP cannot be exported while anything critical is unresolved: blocking
+  // validation errors, an unresolved academic mismatch, missing essential facts, or text that
+  // carries placeholders, a wrong university city or a cut off paragraph.
+  const sopExportBlockers = useMemo(
+    () =>
+      activeDocumentType === "UNIVERSITY_SOP"
+        ? getSopExportBlockers({
+            ctx,
+            sections,
+            sectionContents,
+            validation,
+            isAlignmentBlocked,
+            isAlignmentUnknown,
+            requireAiLetter: true,
+            alignmentDetail: isAlignmentUnknown
+              ? describeAlignmentUnknown(alignmentResult, fallbackQualifications, targetProgram?.course || ctx.destination.course)
+              : undefined,
+          })
+        : [],
+    [activeDocumentType, validation, isAlignmentBlocked, isAlignmentUnknown, alignmentResult, fallbackQualifications, targetProgram, sections, sectionContents, ctx]
+  );
+
+  /** Runs an export, or first shows what blocks it. A University SOP is never exported with critical problems. */
   function guardExport(run: () => Promise<void>) {
+    if (sopExportBlockers.length > 0) {
+      setShowExportBlockedModal(true);
+      return;
+    }
     if (criticalMissingFields.length > 0) {
       setPendingExport(() => run);
       setShowFallbackNoticeModal(true);
@@ -1355,7 +1485,93 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
     void run();
   }
 
+  /** Sections exactly as the letter shows them: placeholders filled, optional clauses dropped. */
+  function buildExportSections() {
+    const isSop = activeDocumentType === "UNIVERSITY_SOP";
+    return sections
+      .slice()
+      .sort((a, b) => a.order - b.order)
+      .map((s) => {
+        const rendered = interpolate(sectionContents[s.id] ?? s.content, ctx, { dropOptional: true });
+        return { title: s.title, content: isSop ? polishSopText(rendered) : rendered };
+      })
+      .filter((s) => !isSop || s.content.trim() !== "");
+  }
+
+  /** Marks the exported PDF as final in the CRM when this workspace is linked to a document. */
+  async function finalizeExportedPdf(pdfBase64: string, filename: string) {
+    let targetDocId = activeDraftId;
+    if (!targetDocId && typeof window !== "undefined") {
+      const urlParams = new URLSearchParams(window.location.search);
+      targetDocId = urlParams.get("docId") || urlParams.get("documentId");
+      if (!targetDocId) {
+        const match = window.location.pathname.match(/\/sop-generator\/(DOC-[a-zA-Z0-9_-]+)/);
+        if (match) targetDocId = match[1];
+      }
+    }
+    const outcome = await syncFinalizedPdf(targetDocId, pdfBase64, filename);
+    if (outcome.status === "finalized") {
+      setSavedNoticeText(`✓ PDF finalized — you can now Save To CRM (${totalWordCount} words)`);
+      setTimeout(() => setSavedNoticeText(null), 4000);
+    } else {
+      setSavedNoticeText(`⚠ ${outcome.message}`);
+      setTimeout(() => setSavedNoticeText(null), 8000);
+    }
+  }
+
+  /**
+   * University SOP PDF: built on the server as a real text PDF in the approved layout, so the
+   * text is selectable and searchable, lines are never clipped and long text flows onto new pages.
+   */
+  async function executeDownloadSopTextPdf() {
+    try {
+      const displayName = loadedStudentName || application.studentName;
+      const res = await fetch("/api/export/pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: template.name,
+          studentName: displayName,
+          studentId: selectedStudentId || undefined,
+          documentType: activeDocumentType,
+          sections: buildExportSections(),
+          maxPages: 3,
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to generate the PDF");
+      const blob = await res.blob();
+      const filename = buildSopFilename({
+        studentName: displayName,
+        country: ctx.destination.country,
+        documentType: template.pdfDocumentType || "University_Statement_of_Purpose",
+        year: sopFilenameYear(ctx),
+      });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      await finalizeExportedPdf(dataUrl, filename);
+    } catch (err: unknown) {
+      setAiBannerNotice({ type: "error", message: err instanceof Error ? err.message : "PDF export failed" });
+    }
+  }
+
   async function executeDownloadPdf() {
+    if (activeDocumentType === "UNIVERSITY_SOP") {
+      await executeDownloadSopTextPdf();
+      return;
+    }
     const target =
       document.getElementById("sop-preview-letter-page") ||
       document.getElementById("sop-workspace-letter-page") ||
@@ -1367,29 +1583,12 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
     const result = await downloadPdf(target, {
       studentName: displayName,
       country: ctx.destination.country,
-      documentType: template.pdfDocumentType || (activeDocumentType === "UNIVERSITY_SOP" ? "University_Statement_of_Purpose" : "Visa_Cover_Letter"),
-      year: ctx.destination.intakeYear || new Date().getFullYear(),
+      documentType: template.pdfDocumentType || "Visa_Cover_Letter",
+      year: sopFilenameYear(ctx),
     });
 
     if (result.success && result.pdfBase64) {
-      let targetDocId = activeDraftId;
-      if (!targetDocId && typeof window !== "undefined") {
-        const urlParams = new URLSearchParams(window.location.search);
-        targetDocId = urlParams.get("docId") || urlParams.get("documentId");
-        if (!targetDocId) {
-          const match = window.location.pathname.match(/\/sop-generator\/(DOC-[a-zA-Z0-9_-]+)/);
-          if (match) targetDocId = match[1];
-        }
-      }
-
-      const outcome = await syncFinalizedPdf(targetDocId, result.pdfBase64, result.filename);
-      if (outcome.status === "finalized") {
-        setSavedNoticeText(`✓ PDF finalized — you can now Save To CRM (${totalWordCount} words)`);
-        setTimeout(() => setSavedNoticeText(null), 4000);
-      } else {
-        setSavedNoticeText(`⚠ ${outcome.message}`);
-        setTimeout(() => setSavedNoticeText(null), 8000);
-      }
+      await finalizeExportedPdf(result.pdfBase64, result.filename ?? "");
     }
   }
 
@@ -1408,10 +1607,7 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
   }
 
   async function executeDownloadDocx() {
-    const sectionsPayload = sections.map((s) => ({
-      title: s.title,
-      content: sectionContents[s.id] ?? s.content,
-    }));
+    const sectionsPayload = buildExportSections();
 
     try {
       const res = await fetch("/api/export/docx", {
@@ -1445,10 +1641,7 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
   }
 
   async function executeDownloadVectorPdf() {
-    const sectionsPayload = sections.map((s) => ({
-      title: s.title,
-      content: sectionContents[s.id] ?? s.content,
-    }));
+    const sectionsPayload = buildExportSections();
 
     try {
       const res = await fetch("/api/export/pdf", {
@@ -1564,6 +1757,7 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
         onToggleStoryStructure={() => setShowStoryStructure((prev) => !prev)}
         isAiAssistantOpen={showAiAssistant}
         onToggleAiAssistant={() => setShowAiAssistant((prev) => !prev)}
+        onOpenMasterDocument={() => setMasterDocumentOpen(true)}
       />
 
       {/* Academic Mismatch / Stale / Unknown Banner */}
@@ -1919,6 +2113,51 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
       )}
 
       {/* Fallback Notice Checklist Modal */}
+      {showExportBlockedModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sop-export-blocked-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4"
+        >
+          <div className="bg-white rounded-2xl shadow-xl p-5 max-w-md w-full border border-slate-200 space-y-4">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900" id="sop-export-blocked-title">
+                Export is blocked
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Fix {sopExportBlockers.length === 1 ? "this issue" : "these issues"} before downloading the SOP:
+              </p>
+            </div>
+            <ul className="list-disc pl-4 space-y-1.5 text-xs text-slate-800 max-h-56 overflow-y-auto">
+              {sopExportBlockers.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+            <div className="flex gap-2 justify-end pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExportBlockedModal(false);
+                  setContextPanelTab("destination");
+                  setIsContextCollapsed(false);
+                }}
+                className="h-8 px-3 rounded-lg border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 text-xs font-medium cursor-pointer shadow-2xs"
+              >
+                Open details panel
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowExportBlockedModal(false)}
+                className="h-8 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer shadow-2xs"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showFallbackNoticeModal && (
         <div
           role="dialog"
@@ -1993,6 +2232,19 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
           </div>
         </div>
       )}
+
+      {/* Full AI Document (document type + word limit) */}
+      <MasterDocumentModal
+        key={`${effectiveStudentId}:${effectiveProgramId}`}
+        isOpen={masterDocumentOpen}
+        onClose={() => setMasterDocumentOpen(false)}
+        context={ctx}
+        studentId={effectiveStudentId || undefined}
+        programId={effectiveProgramId || undefined}
+        isGenerationBlocked={!alignmentResult.generationAllowed}
+        generationBlockedReason={alignmentResult.blockingReason}
+        onApplyToWorkspace={handleApplyMasterDocument}
+      />
 
       {/* Saved Drafts Modal */}
       <SopDraftsModal
@@ -2143,7 +2395,7 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
           .sort((a, b) => a.order - b.order)
           .map((section) => {
             const rawContent = sectionContents[section.id] ?? section.content;
-            const rendered = interpolate(rawContent, ctx);
+            const rendered = interpolate(rawContent, ctx, { dropOptional: true });
 
             if (section.id === "recipient") {
               return (

@@ -5,7 +5,9 @@
  * Separates permanent system instructions from dynamic applicant facts and examples.
  */
 
-import { DOCUMENT_TYPES, DocumentType } from "../config/documentTypes";
+import { DOCUMENT_TYPES, DocumentType, isMasterPromptDocumentType } from "../config/documentTypes";
+import { MASTER_PROMPT_SYSTEM_INSTRUCTION } from "../prompts/masterPrompt";
+import { buildMasterPrompt } from "../prompts/fillMasterPrompt";
 import { CanonicalDocumentData } from "../documents/canonicalDocument";
 import { DocumentPlan } from "../documents/documentPlanner";
 import { ApprovedDocumentExample } from "../examples/exampleTypes";
@@ -29,6 +31,15 @@ export function buildWriterPrompt(params: {
   examples: ApprovedDocumentExample[];
 }): WriterPromptPayload {
   const { documentType, canonicalData, plan, examples } = params;
+
+  // The master prompt carries its own role, rules, content matrix and output format, so it is
+  // sent as is: no section plan, no style examples, no extra system rules that could conflict.
+  if (isMasterPromptDocumentType(documentType)) {
+    return {
+      systemInstruction: MASTER_PROMPT_SYSTEM_INSTRUCTION,
+      userPrompt: buildMasterPrompt(canonicalData),
+    };
+  }
 
   let docSpecificPrompt = "";
   switch (documentType) {

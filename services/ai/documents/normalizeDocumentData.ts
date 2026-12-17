@@ -34,6 +34,8 @@ import {
   CanonicalRecommender,
   CanonicalProject,
   CanonicalWorkExperience,
+  CanonicalAcademicRecord,
+  MasterPromptExtras,
 } from "./canonicalDocument";
 
 export interface NormalizationInput {
@@ -393,6 +395,47 @@ export function normalizeDocumentData(input: NormalizationInput): CanonicalDocum
     }
   }
 
+  // 11. Master prompt inputs (academic history + optional fields). Never invented: anything
+  // not supplied stays absent and is sent to the AI as NOT_PROVIDED.
+  const academicHistory: CanonicalAcademicRecord[] | undefined = Array.isArray(
+    rawAcademics.qualifications
+  )
+    ? (rawAcademics.qualifications as NormalizedQualification[])
+        .filter(Boolean)
+        .map((q) => {
+          const startYear = safeString(q.startDate).slice(0, 4);
+          const endYear = safeString(q.endDate).slice(0, 4);
+          return {
+            levelOfStudy: safeString(q.levelOfStudy),
+            qualification: displayQualificationTitle(q),
+            fieldOfStudy: safeString(q.fieldOfStudy) || deriveSubjectsText(q),
+            institution: safeString(q.institution),
+            boardOrUniversity: safeString(q.boardOrUniversity),
+            score: safeString(q.score),
+            year: safeString(q.completionYear) || endYear,
+            years: startYear && endYear ? `${startYear} to ${endYear}` : "",
+            subjects: deriveSubjectsText(q),
+            backlogs: safeString(q.backlogs),
+          };
+        })
+    : undefined;
+
+  const masterExtras: MasterPromptExtras = {};
+  const addExtra = (key: string, value: unknown) => {
+    const s = safeString(value);
+    if (s) masterExtras[key] = s;
+  };
+  for (const [key, value] of Object.entries(asRecord(raw.masterInputs))) {
+    if (typeof value === "string" || typeof value === "number") addExtra(key, value);
+  }
+  addExtra("word_limit", masterExtras.word_limit || raw.wordLimit);
+  addExtra("letter_date", masterExtras.letter_date || raw.letterDate);
+  addExtra("university_address", masterExtras.university_address || raw.universityAddress);
+  addExtra("degree_level", masterExtras.degree_level || rawDest.degreeLevel);
+  addExtra("marital_status", masterExtras.marital_status || rawPersonal.maritalStatus);
+  addExtra("birth_city", masterExtras.birth_city || rawStudent.placeOfBirth || rawPersonal.placeOfBirth);
+  addExtra("student_address", masterExtras.student_address || applicant.address);
+
   return {
     documentType,
     studentId: safeString(input.studentId || raw.studentId),
@@ -415,5 +458,7 @@ export function normalizeDocumentData(input: NormalizationInput): CanonicalDocum
     workExperience,
     achievements: parseStringList(raw.achievements),
     additionalFacts: parseStringList(raw.additionalFacts),
+    academicHistory,
+    masterExtras: Object.keys(masterExtras).length > 0 ? masterExtras : undefined,
   };
 }

@@ -52,7 +52,7 @@ export function calculateDocumentWordCount(
   const sorted = [...sections].sort((a, b) => a.order - b.order);
   for (const section of sorted) {
     const raw = sectionContents[section.id] ?? section.content;
-    const rendered = interpolate(raw, ctx);
+    const rendered = interpolate(raw, ctx, { dropOptional: true });
     total += countWords(rendered);
   }
 
@@ -66,6 +66,6 @@ export function calculateSectionWordCount(
   rawContent: string,
   ctx: StudentDocumentContext
 ): number {
-  const rendered = interpolate(rawContent, ctx);
+  const rendered = interpolate(rawContent, ctx, { dropOptional: true });
   return countWords(rendered);
 }

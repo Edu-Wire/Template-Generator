@@ -53,6 +53,21 @@ const ITALIAN_UNIVERSITY_CITIES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?:university|università|universita)\s+(?:of|degli studi di|di)\s+(?:l['’]?\s?aquila)/i, "L'Aquila"],
 ];
 
+const CITY_ALIASES: Record<string, string> = {
+  padova: "padua", torino: "turin", milano: "milan", roma: "rome", firenze: "florence",
+  napoli: "naples", genova: "genoa", venezia: "venice", bolzano: "bolzano",
+};
+
+function canonicalCity(name: string): string {
+  const key = name.trim().toLowerCase();
+  return CITY_ALIASES[key] ?? key;
+}
+
+/** True when two city names are the same place ("Padova" = "Padua", "Torino" = "Turin"). */
+export function isSameCity(a?: string | null, b?: string | null): boolean {
+  return canonicalCity(a || "") === canonicalCity(b || "");
+}
+
 /** Returns the city for a recognised university, or "" when unknown. */
 export function lookupUniversityCity(universityName?: string | null): string {
   const name = (universityName || "").trim();
@@ -62,3 +77,12 @@ export function lookupUniversityCity(universityName?: string | null): string {
   }
   return "";
 }
+
+/** Every city name (and its local spelling) that lookupUniversityCity can return. */
+export const KNOWN_UNIVERSITY_CITY_NAMES: readonly string[] = Array.from(
+  new Set([
+    ...ITALIAN_UNIVERSITY_CITIES.map(([, city]) => city.toLowerCase()),
+    ...Object.keys(CITY_ALIASES),
+    ...Object.values(CITY_ALIASES),
+  ])
+);
