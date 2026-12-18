@@ -884,6 +884,66 @@ function GeneratorLayout() {
     }
   }
 
+  // CRM "Save to CRM" hand-off: when this page is embedded in the CRM (?docId=...), the CRM
+  // (parent window) asks the editor to export the resume and upload it to /api/documents/{docId}/pdf
+  // so the user never has to click Generate PDF first. Mirrors the handler in DocumentStudioDashboard.
+  const crmPdfRequestRef = useRef<
+    (documentId: string | undefined, reply: (status: "finalized" | "failed", message: string) => void) => Promise<void>
+  >(async () => {});
+  crmPdfRequestRef.current = async (documentId, reply) => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const linkedDocId = urlParams.get("docId") || urlParams.get("documentId");
+    if (!linkedDocId) {
+      reply("failed", "This editor isn't linked to a CRM document. Close this tab and click Generate again.");
+      return;
+    }
+    if (documentId && documentId !== linkedDocId) {
+      reply("failed", "This editor belongs to a different document. Close this tab and click Generate again.");
+      return;
+    }
+    if (isGeneratingPdf) {
+      reply("failed", "An export is already in progress. Wait a moment and try again.");
+      return;
+    }
+    const result = await generate(prepareExportData(data, "pdf"), {
+      country: applicationTarget.destinationCountry,
+      year: new Date().getFullYear(),
+      documentType: "Resume",
+      download: false,
+    });
+    if (!result?.success || !result.pdfBase64) {
+      reply("failed", result?.errorMessage || "Couldn't create the PDF from the editor. Try Generate PDF, then Save to CRM.");
+      return;
+    }
+    const outcome = await syncFinalizedPdf(linkedDocId, result.pdfBase64, result.filename);
+    reply(outcome.status === "finalized" ? "finalized" : "failed", outcome.message);
+  };
+
+  useEffect(() => {
+    const allowed = new Set(
+      (process.env.NEXT_PUBLIC_CRM_ORIGINS || "https://crm.digi-wire.com")
+        .split(",")
+        .map((o) => o.trim())
+        .filter(Boolean)
+    );
+    const isLocalDev = (origin: string) =>
+      process.env.NODE_ENV !== "production" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window.parent || window.parent === window) return;
+      if (!allowed.has(event.origin) && !isLocalDev(event.origin)) return;
+      const d = event.data as { type?: string; requestId?: unknown; documentId?: unknown } | null;
+      if (!d || d.type !== "CRM_REQUEST_PDF" || typeof d.requestId !== "string") return;
+      const requestId = d.requestId;
+      window.parent.postMessage({ type: "CRM_PDF_ACK", requestId }, event.origin);
+      const reply = (status: "finalized" | "failed", message: string) =>
+        window.parent.postMessage({ type: "CRM_PDF_RESULT", requestId, status, message }, event.origin);
+      void crmPdfRequestRef.current(typeof d.documentId === "string" ? d.documentId : undefined, reply);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
   async function handleDownloadDocx() {
     try {
       const prepared = prepareExportData(data, "docx");
