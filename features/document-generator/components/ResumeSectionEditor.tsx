@@ -3,8 +3,9 @@
 import { useMemo } from "react";
 import type { GuidanceResult } from "../guidance/types";
 import { RESUME_SECTION_METADATA } from "./ResumeSectionSidebar";
-import { DEFAULT_MOVABLE_SECTION_ORDER } from "@/types";
+import { getCompleteSectionOrder, findCustomSection } from "../lib/customSections";
 import { useDocumentState } from "../hooks/useDocumentState";
+import { CustomSectionForm } from "../forms/CustomSectionForm";
 
 // Form imports
 import { PersonalDetailsForm } from "../forms/PersonalDetailsForm";
@@ -37,25 +38,28 @@ export function ResumeSectionEditor({
 }: ResumeSectionEditorProps) {
   const { data, moveSectionUp, moveSectionDown } = useDocumentState();
 
-  const effectiveOrder = useMemo(() => {
-    const custom = data.sectionOrder ?? DEFAULT_MOVABLE_SECTION_ORDER;
-    const complete = [
-      ...custom,
-      ...DEFAULT_MOVABLE_SECTION_ORDER.filter((id) => !custom.includes(id)),
-    ];
-    return ["personalDetails", ...complete];
-  }, [data.sectionOrder]);
+  const effectiveOrder = useMemo(
+    () => ["personalDetails", ...getCompleteSectionOrder({ sectionOrder: data.sectionOrder, customSections: data.customSections })],
+    [data.sectionOrder, data.customSections]
+  );
 
-  const meta = RESUME_SECTION_METADATA[selectedSectionId] ?? RESUME_SECTION_METADATA.personalDetails;
-  const currentIndex = effectiveOrder.indexOf(selectedSectionId);
+  const customEntry = findCustomSection(data, selectedSectionId);
+  const metaFor = (id: string) => {
+    const c = findCustomSection(data, id);
+    return c
+      ? { ...RESUME_SECTION_METADATA.personalDetails, title: c.title.trim() || "Untitled section" }
+      : RESUME_SECTION_METADATA[id];
+  };
+  const meta = metaFor(selectedSectionId) ?? RESUME_SECTION_METADATA.personalDetails;
+  const currentIndex = effectiveOrder.indexOf(customEntry ? customEntry.id : selectedSectionId);
   const dynamicOrder = currentIndex >= 0 ? currentIndex + 1 : meta.order;
   const orderNum = String(dynamicOrder).padStart(2, "0");
 
   // Navigation: prev & next based on active effectiveOrder
   const prevKey = currentIndex > 0 ? effectiveOrder[currentIndex - 1] : null;
   const nextKey = currentIndex < effectiveOrder.length - 1 ? effectiveOrder[currentIndex + 1] : null;
-  const prevMeta = prevKey ? RESUME_SECTION_METADATA[prevKey] : null;
-  const nextMeta = nextKey ? RESUME_SECTION_METADATA[nextKey] : null;
+  const prevMeta = prevKey ? metaFor(prevKey) : null;
+  const nextMeta = nextKey ? metaFor(nextKey) : null;
 
   const isMovable = selectedSectionId !== "personalDetails";
   const canMoveUp = isMovable && currentIndex > 1;
@@ -65,6 +69,7 @@ export function ResumeSectionEditor({
   const sectionGuidance = guidance?.sections.find((s) => s.sectionKey === selectedSectionId);
 
   function renderActiveForm() {
+    if (customEntry) return <CustomSectionForm sectionId={customEntry.id} />;
     switch (selectedSectionId) {
       case "personalDetails":
         return <PersonalDetailsForm />;
@@ -72,6 +77,8 @@ export function ResumeSectionEditor({
         return <AboutMeForm />;
       case "education":
         return <EducationForm />;
+      case "employment":
+        return <InternshipsForm kind="employment" />;
       case "internships":
         return <InternshipsForm />;
       case "academicProjects":

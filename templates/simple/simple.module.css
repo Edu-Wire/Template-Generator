@@ -1,0 +1,192 @@
+/* ==========================================================================
+   Simple CV template — plain single-column A4 layout (no logo, no photo, no colour bands)
+   ========================================================================== */
+
+.templateContainer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  width: 210mm;
+  margin: 0 auto;
+}
+
+.page {
+  width: 210mm;
+  height: 297mm;
+  min-height: 297mm;
+  max-height: 297mm;
+  box-sizing: border-box;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: #ffffff;
+  color: var(--cv-ink, #111827);
+  font-family: var(--cv-font, Arial, Helvetica, "Liberation Sans", sans-serif);
+  font-size: var(--cv-base, 10pt);
+  line-height: 1.35;
+  font-variant-ligatures: none;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.pageContent {
+  box-sizing: border-box;
+  padding: 14mm 16mm;
+  width: 100%;
+  height: 100%;
+}
+
+.pageNumberFooter {
+  position: absolute;
+  bottom: 6mm;
+  right: 16mm;
+  font-size: 8pt;
+  color: #6b7280;
+}
+
+/* Hidden off-screen copy used only to measure block heights for pagination. */
+.measure {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  width: 210mm;
+  box-sizing: border-box;
+  padding: 0 16mm;
+  font-family: var(--cv-font, Arial, Helvetica, "Liberation Sans", sans-serif);
+  font-size: var(--cv-base, 10pt);
+  line-height: 1.35;
+}
+
+.block {
+  padding-bottom: calc(3px * var(--cv-density, 1));
+}
+
+.name {
+  font-size: var(--cv-name, 22pt);
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 0 0 4px;
+  color: var(--cv-heading-color, #111827);
+  text-align: var(--cv-name-align, left);
+}
+
+.contactLine {
+  font-size: var(--cv-small, 9.5pt);
+  color: var(--cv-muted, #374151);
+  margin: 0;
+  text-align: var(--cv-name-align, left);
+}
+
+.headerRule {
+  border: 0;
+  border-top: 1.5px solid var(--cv-accent, #111827);
+  margin: calc(8px * var(--cv-density, 1)) 0 calc(4px * var(--cv-density, 1));
+}
+
+.sectionTitle {
+  font-size: calc(var(--cv-base, 10pt) + 0.5pt);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cv-heading-color, #111827);
+  margin: calc(10px * var(--cv-density, 1)) 0 calc(5px * var(--cv-density, 1));
+  padding-bottom: 2px;
+}
+
+.headingRule .sectionTitle {
+  border-bottom: 1px solid var(--cv-rule, #9ca3af);
+}
+
+.headingAccentRule .sectionTitle {
+  border-bottom: 2px solid var(--cv-rule, #1f3a5f);
+}
+
+.headingBar .sectionTitle {
+  border-left: 4px solid var(--cv-rule, #0f766e);
+  padding-left: 8px;
+  padding-bottom: 0;
+}
+
+.headingPlain .sectionTitle {
+  letter-spacing: 0.1em;
+}
+
+.entryHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.entryTitle {
+  font-weight: 700;
+  color: var(--cv-ink, #111827);
+}
+
+.entryDates {
+  white-space: nowrap;
+  font-size: var(--cv-small, 9.5pt);
+  color: var(--cv-muted, #4b5563);
+}
+
+.entrySubtitle {
+  font-style: italic;
+  color: var(--cv-muted, #374151);
+}
+
+.entryMeta {
+  font-size: var(--cv-small, 9.5pt);
+  color: var(--cv-muted, #4b5563);
+}
+
+.paragraph {
+  margin: 0;
+  text-align: left;
+}
+
+.bullet {
+  margin: 0;
+  padding-left: 14px;
+  position: relative;
+}
+
+.bullet::before {
+  content: "•";
+  position: absolute;
+  left: 3px;
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+}
+
+.rowLabel {
+  flex: 0 0 34mm;
+  font-weight: 700;
+  color: var(--cv-ink, #111827);
+}
+
+.rowValue {
+  flex: 1;
+}
+
+@media print {
+  .templateContainer {
+    gap: 0;
+  }
+  .page {
+    box-shadow: none;
+    break-after: page;
+  }
+}
+
+.block {
+  display: flow-root;
+}
+
+.blockEnd {
+  padding-bottom: calc(7px * var(--cv-density, 1));
+}

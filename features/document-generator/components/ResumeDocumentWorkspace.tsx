@@ -2,9 +2,10 @@
 
 import React from "react";
 import type { DocumentData } from "@/types";
-import { EuropassTemplate } from "@/templates/europass/EuropassTemplate";
+import { CvTemplateRenderer } from "@/templates/CvTemplateRenderer";
 import { PreviewScaler } from "../preview/PreviewScaler";
 import { ResumeEmptyState } from "./ResumeEmptyState";
+import { prepareExportData } from "@/lib/export/prepareExportData";
 
 interface ResumeDocumentWorkspaceProps {
   data: DocumentData;
@@ -48,6 +49,8 @@ export function ResumeDocumentWorkspace({
   }
 
   const isInteractive = viewMode !== "preview";
+  // Hidden sections and unprinted sensitive fields never reach the canvas the PDF is captured from.
+  const viewData = prepareExportData(data, isInteractive ? "inline" : "preview");
 
   return (
     <main
@@ -71,15 +74,15 @@ export function ResumeDocumentWorkspace({
           )}
         </div>
         <span className="text-[11px] text-slate-500 font-medium">
-          Europass Standard · A4
+          {viewData.meta?.template === "simple" ? "Simple CV" : "Europass Standard"} · A4
         </span>
       </div>
 
       {/* ── Scaled A4 Document Canvas ── */}
       <div className="w-full max-w-[794px] flex justify-center">
         <PreviewScaler contentWidth={794}>
-          <EuropassTemplate
-            data={data}
+          <CvTemplateRenderer
+            data={viewData}
             isInteractive={isInteractive}
             activeSectionId={activeSectionId}
             onSelectSection={onSelectSection}

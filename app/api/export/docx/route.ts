@@ -19,7 +19,10 @@ import { requireSession } from "@/lib/auth/session";
 import { attachmentDisposition, InvalidJsonError, readJsonBody, RequestTooLargeError } from "@/lib/http/requestLimits";
 import { buildCoverLetterLayout } from "@/lib/export/coverLetterLayout";
 import { buildEuropassDocxElements, buildEuropassParagraphs } from "@/lib/export/europassDocx";
+import { buildSimpleCvDocxElements } from "@/lib/export/simpleCvDocx";
 import type { DocumentData } from "@/types/document";
+import { prepareExportData } from "@/lib/export/prepareExportData";
+import { headingToSectionId } from "@/features/dashboard/utils/documentStudioSync";
 import { isAllowedExportFont, resolveExportFont } from "@/lib/export/fonts";
 import { parseHtmlToDocxParagraphs } from "@/lib/export/htmlToDocx";
 import {
@@ -121,13 +124,28 @@ export async function POST(req: NextRequest) {
 
     // CV: rebuild the Europass structure from sections (the editor HTML is a flat view)
     if (isCv && (sections || cvData)) {
-      const europassElements = await buildEuropassDocxElements(
-        studentName || "",
-        Array.isArray(sections) ? sections : [],
-        cvData,
-        defaultFont
-      );
-      docChildren.push(...europassElements);
+      // Same transformation as the preview/PDF: hidden sections and unprinted sensitive fields
+      // never reach the document, whichever way the sections were supplied.
+      const hiddenIds = cvData?.meta?.hiddenSections ?? [];
+      const split = (cvData?.meta?.schemaVersion ?? 1) >= 2;
+      const visibleSections = (Array.isArray(sections) ? sections : []).filter((s) => {
+        if (hiddenIds.length === 0) return true;
+        const id = headingToSectionId(s.title || "", { splitExperience: split });
+        return id === null || !hiddenIds.includes(id);
+      });
+      const preparedCv = cvData ? prepareExportData(cvData, "docx") : undefined;
+      if (preparedCv?.meta?.template === "simple") {
+        // Simple CV: rendered from the same model as the on-screen template.
+        docChildren.push(...buildSimpleCvDocxElements(preparedCv, studentName || "", defaultFont));
+      } else {
+        const europassElements = await buildEuropassDocxElements(
+          studentName || "",
+          visibleSections,
+          preparedCv,
+          defaultFont
+        );
+        docChildren.push(...europassElements);
+      }
     }
 
     // Option A: Use live HTML if passed and valid

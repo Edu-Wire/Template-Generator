@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import type { DocumentData } from "@/types";
 import { DEFAULT_MOVABLE_SECTION_ORDER } from "@/types";
+import { getCompleteSectionOrder, findCustomSection } from "../lib/customSections";
 import { RESUME_SECTION_METADATA } from "./ResumeSectionSidebar";
 import { useDocumentState } from "../hooks/useDocumentState";
 
@@ -32,12 +33,7 @@ export function RearrangeSectionsModal({
     setPrevIsOpen(isOpen);
     setPrevSectionOrder(data.sectionOrder);
     if (isOpen) {
-      const custom = data.sectionOrder ?? DEFAULT_MOVABLE_SECTION_ORDER;
-      const complete = [
-        ...custom,
-        ...DEFAULT_MOVABLE_SECTION_ORDER.filter((id) => !custom.includes(id)),
-      ];
-      setDraftOrder(complete);
+      setDraftOrder(getCompleteSectionOrder(data));
       setDraggedIndex(null);
       setDragOverIndex(null);
     }
@@ -49,6 +45,7 @@ export function RearrangeSectionsModal({
   const activeSectionSet = new Set<string>();
   if (data.aboutMe?.trim()) activeSectionSet.add("aboutMe");
   if ((data.education ?? []).length > 0) activeSectionSet.add("education");
+  if ((data.employment ?? []).length > 0) activeSectionSet.add("employment");
   if ((data.internships ?? []).length > 0) activeSectionSet.add("internships");
   if ((data.academicProjects ?? []).length > 0) activeSectionSet.add("academicProjects");
   if ((data.certifications ?? []).length > 0) activeSectionSet.add("certifications");
@@ -62,6 +59,9 @@ export function RearrangeSectionsModal({
   if ((data.hobbies ?? []).length > 0) activeSectionSet.add("hobbies");
   if ((data.recommendations ?? []).length > 0) activeSectionSet.add("recommendations");
   if (data.declaration?.trim()) activeSectionSet.add("declaration");
+  for (const c of data.customSections ?? []) {
+    if (c.content.trim()) activeSectionSet.add(c.id);
+  }
 
   // Move helpers
   function moveItem(fromIdx: number, toIdx: number) {
@@ -108,7 +108,10 @@ export function RearrangeSectionsModal({
   }
 
   function handleReset() {
-    setDraftOrder([...DEFAULT_MOVABLE_SECTION_ORDER]);
+    setDraftOrder([
+      ...DEFAULT_MOVABLE_SECTION_ORDER,
+      ...(data.customSections ?? []).map((c) => c.id),
+    ]);
   }
 
   return (
@@ -169,7 +172,9 @@ export function RearrangeSectionsModal({
 
             {/* ── 2. Movable Sections List ── */}
             {draftOrder.map((secId, idx) => {
-              const meta = RESUME_SECTION_METADATA[secId] ?? { title: secId };
+              const meta = RESUME_SECTION_METADATA[secId] ?? {
+                title: findCustomSection(data, secId)?.title.trim() || secId,
+              };
               const isActive = activeSectionSet.has(secId);
               const isDragging = draggedIndex === idx;
               const isOver = dragOverIndex === idx;

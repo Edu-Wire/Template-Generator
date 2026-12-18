@@ -29,24 +29,28 @@ describe("CV defaults, language mapping and About Me", () => {
     assert.equal(cv.motherTongue, "");
   });
 
-  it("maps IELTS bands to CEFR monotonically, including low scores", () => {
+  it("never derives CEFR levels from IELTS scores; the exam stays in englishCertificate", () => {
     const cv = resumeOf(
       snapshot([{ _id: "t", type: "IELTS", overallScore: "4.5", subscores: { listening: "3.5", reading: "2.5", writing: "5.5", speaking: "8.5" } }])
     );
-    const en = cv.languages![0];
-    assert.equal(en.level, "B1");
-    assert.equal(en.listening, "A2", "3.5 must not map above 4.0-5.0 (B1)");
-    assert.equal(en.reading, "A1");
-    assert.equal(en.writing, "B2");
-    assert.equal(en.spokenProduction, "C2");
-    assert.equal(en.spokenInteraction, "C2");
+    assert.equal(cv.languages, undefined, "no CEFR language row is invented from exam scores");
+    assert.equal(cv.englishCertificate?.score, "4.5");
+    assert.equal(cv.englishCertificate?.listening, "3.5");
+    assert.equal(cv.englishCertificate?.speaking, "8.5");
   });
 
-  it("leaves unknown sub-skills empty instead of defaulting to C1", () => {
-    const en = resumeOf(snapshot([{ _id: "t", type: "IELTS", overallScore: "6.5" }])).languages![0];
-    assert.equal(en.level, "B2");
-    assert.equal(en.listening, "");
-    assert.equal(en.spokenProduction, "");
+  it("keeps CRM work history as employment, never as internships", () => {
+    const snap = snapshot([]);
+    (snap.student as unknown as { workExperience: unknown[] }).workExperience = [
+      { _id: "w1", position: "Analyst", organisation: "Acme Ltd", workingFrom: "2021-01-01", workingUpto: "2022-06-30", jobProfile: "Built reports." },
+    ];
+    const cv = resumeOf(snap);
+    assert.equal(cv.employment?.length, 1);
+    assert.equal(cv.employment?.[0].role, "Analyst");
+    assert.equal(cv.employment?.[0].company, "Acme Ltd");
+    assert.equal(cv.internships, undefined);
+    assert.equal(cv.meta?.schemaVersion, 2);
+    assert.equal(cv.meta?.studentId, "65a000000000000000000010");
   });
 
   it("About Me states CRM facts only: no superlatives, no keyword-guessed domain", () => {

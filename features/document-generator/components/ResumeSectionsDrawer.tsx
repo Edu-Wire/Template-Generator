@@ -2,7 +2,7 @@
 
 import React, { useMemo } from "react";
 import type { DocumentData } from "@/types";
-import { DEFAULT_MOVABLE_SECTION_ORDER } from "@/types";
+import { getCompleteSectionOrder, findCustomSection } from "../lib/customSections";
 import { RESUME_SECTION_METADATA } from "./ResumeSectionSidebar";
 
 interface ResumeSectionsDrawerProps {
@@ -22,18 +22,16 @@ export function ResumeSectionsDrawer({
   onSelectSection,
   onOpenAddContent,
 }: ResumeSectionsDrawerProps) {
-  const activeOrder = useMemo(() => {
-    const custom = data.sectionOrder ?? DEFAULT_MOVABLE_SECTION_ORDER;
-    const complete = [
-      ...custom,
-      ...DEFAULT_MOVABLE_SECTION_ORDER.filter((id) => !custom.includes(id)),
-    ];
-    return ["personalDetails", ...complete];
-  }, [data.sectionOrder]);
+  const activeOrder = useMemo(
+    () => ["personalDetails", ...getCompleteSectionOrder({ sectionOrder: data.sectionOrder, customSections: data.customSections })],
+    [data.sectionOrder, data.customSections]
+  );
 
   if (!isOpen) return null;
 
   function isSectionFilled(id: string): boolean {
+    const custom = findCustomSection(data, id);
+    if (custom) return custom.content.trim().length > 0;
     switch (id) {
       case "personalDetails":
         return Boolean(data.personal?.fullName && (data.personal.email || data.personal.phone));
@@ -41,6 +39,8 @@ export function ResumeSectionsDrawer({
         return Boolean(data.aboutMe && data.aboutMe.trim().length > 0);
       case "education":
         return (data.education ?? []).length > 0;
+      case "employment":
+        return (data.employment ?? []).length > 0;
       case "internships":
         return (data.internships ?? []).length > 0;
       case "academicProjects":
@@ -114,7 +114,9 @@ export function ResumeSectionsDrawer({
 
         <div className="flex-1 overflow-y-auto p-3 space-y-1">
           {activeOrder.map((secId, idx) => {
-            const meta = RESUME_SECTION_METADATA[secId] ?? { title: secId };
+            const meta = RESUME_SECTION_METADATA[secId] ?? {
+              title: findCustomSection(data, secId)?.title.trim() || secId,
+            };
             const filled = isSectionFilled(secId);
             const isSelected = selectedSectionId === secId;
 

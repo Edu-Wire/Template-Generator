@@ -1,4 +1,13 @@
-import { parseOtherLanguages, formatOtherLanguage } from "./languageSectionContent";
+import { parseOtherLanguages, formatOtherLanguage, splitTopLevel } from "./languageSectionContent";
+import {
+  formatCertificateSectionText,
+  formatEducationExtras,
+  formatEmploymentExtras,
+  parseEducationExtraToken,
+  parseEmploymentExtraToken,
+  splitCertificateText,
+} from "@/lib/export/cvSectionText";
+import type { EducationEntry, WorkExperienceEntry } from "@/types";
 
 export function sanitizeAddressValue(raw: string): string {
   if (!raw) return "";
@@ -25,7 +34,7 @@ export function sanitizeAddressValue(raw: string): string {
   return clean;
 }
 
-import { DEFAULT_MOVABLE_SECTION_ORDER, type DocumentData } from "@/types/document";
+import { DEFAULT_MOVABLE_SECTION_ORDER, type DocumentData, type InternshipEntry } from "@/types/document";
 import { parseDescriptionToBullets, stripLeadingMarkers } from "@/templates/europass/utils/descriptionParser";
 import { sortEducationEntries } from "@/features/document-generator/utils/educationSequence";
 import { parseDateRange } from "@/features/document-generator/utils/dateRange";
@@ -36,6 +45,7 @@ const EUROPASS_STUDIO_DEFAULT_ORDER: string[] = [
   "languages",
   "englishCertificate",
   "hobbies",
+  "employment",
   "internships",
   "academicProjects",
   "achievements",
@@ -67,9 +77,27 @@ export function registerCustomSectionTitle(title: string): void {
   if (t) customTitleRegistry.add(t);
 }
 
-export function headingToSectionId(heading: string): string | null {
+export interface HeadingMapOptions {
+  /**
+   * Documents with schemaVersion >= 2 keep professional employment and internships apart:
+   * "Work Experience"/"Employment" -> "employment", "Internships" -> "internships".
+   * Legacy documents (default) map every work/internship heading to "internships" so older
+   * drafts are never reclassified.
+   */
+  splitExperience?: boolean;
+}
+
+export function headingToSectionId(heading: string, opts: HeadingMapOptions = {}): string | null {
   const h = heading.toLowerCase();
   if (customTitleRegistry.has(h.trim())) return null;
+  if (opts.splitExperience) {
+    if (h.includes("internship") && !h.includes("work") && !h.includes("employment")) return "internships";
+    if (
+      !h.includes("internship") &&
+      (h.includes("work") || h.includes("employment") ||
+        (h.includes("experience") && !h.includes("leadership") && !h.includes("volunteer")))
+    ) return "employment";
+  }
   if (h.includes("about me") || h.includes("about")) return "aboutMe";
   if (h.includes("education") || h.includes("training")) return "education";
   if (
@@ -128,47 +156,22 @@ export function normalizeCvSections(
 }
 
 /** Finds the studio section whose heading maps to the canonical section id. */
-function findSectionById<T extends { heading?: string }>(sections: T[], id: string): T | undefined {
-  return sections.find((s) => headingToSectionId(s.heading || "") === id);
+function findSectionById<T extends { heading?: string }>(sections: T[], id: string, split = false): T | undefined {
+  return sections.find((s) => headingToSectionId(s.heading || "", { splitExperience: split }) === id);
 }
-function findSectionIndexById<T extends { heading?: string }>(sections: T[], id: string): number {
-  return sections.findIndex((s) => headingToSectionId(s.heading || "") === id);
+function findSectionIndexById<T extends { heading?: string }>(sections: T[], id: string, split = false): number {
+  return sections.findIndex((s) => headingToSectionId(s.heading || "", { splitExperience: split }) === id);
 }
+
+const isSplitExperience = (cv: DocumentData | undefined): boolean => (cv?.meta?.schemaVersion ?? 1) >= 2;
 
 /**
- * Synchronizes sections edited in the Caret Editor back into the structured DocumentData model.
- * Ensures that typed-out sections, customized text, empty sections, or deleted sections
- * are immediately and accurately reflected in the Cairo-compliant Europass layout.
+ * Parses the flat "Role / Company [ dates ] / bullets" text of an experience section into
+ * structured entries. Used for both internships and professional employment.
  */
-export function syncSectionsToCvData(
-  sections: { heading?: string; content: string }[],
-  baseCv: DocumentData
-): DocumentData {
-  for (const c of baseCv.customSections ?? []) registerCustomSectionTitle(c.title);
-  const updatedCv: DocumentData = JSON.parse(JSON.stringify(baseCv));
-
-  // 1. About Me
-  const aboutSec = findSectionById(sections, "aboutMe");
-  if (aboutSec && aboutSec.content.trim()) {
-    // Strip accidental contact/address line pollution from About Me summary
-    const cleanAbout = aboutSec.content
-      .replace(/(?:\r?\n|\s+)(?:Home\s+Address|Address)\s*[:\-]\s*[^\n.]+(?:\.)?/gi, "")
-      .trim();
-    updatedCv.aboutMe = cleanAbout;
-  } else if (aboutSec && !aboutSec.content.trim()) {
-    updatedCv.aboutMe = "";
-  } else if (!aboutSec) {
-    updatedCv.aboutMe = "";
-    if (updatedCv.sectionOrder) {
-      updatedCv.sectionOrder = updatedCv.sectionOrder.filter((id) => id !== "aboutMe" && id !== "about");
-    }
-  }
-
-  // 2. Work Experience / Internships
-  const workSec = findSectionById(sections, "internships");
-  if (workSec && workSec.content.trim()) {
+function parseExperienceContent(content: string, idPrefix: string): InternshipEntry[] {
     // Tolerate raw pasted text (markdown, "- " bullets, "Company | Role" headers) from any source
-    const rawChunks = normalizeInternshipPaste(workSec.content).split(/\n\s*\n+/).filter(Boolean);
+    const rawChunks = normalizeInternshipPaste(content).split(/\n\s*\n+/).filter(Boolean);
     const consolidatedChunks: string[] = [];
     for (const chunk of rawChunks) {
       const trimmed = chunk.trim();
@@ -184,7 +187,7 @@ export function syncSectionsToCvData(
       }
     }
 
-    updatedCv.internships = consolidatedChunks
+    return consolidatedChunks
       .map((entryStr, idx) => {
         const lines = entryStr.split("\n").map((l) => l.trim()).filter(Boolean);
         const roleLine = lines[0] || "Role";
@@ -202,23 +205,102 @@ export function syncSectionsToCvData(
           if (locM) locName = locM[1].trim();
           compName = withoutDates.replace(/Location:\s*[^,.\n]+/i, "").trim();
         }
-        const descLines = lines.slice(2);
+        // Optional "Employment type: … | Department: …" line right after the company line.
+        const extras: Partial<WorkExperienceEntry> = {};
+        let bodyStart = 2;
+        while (bodyStart < lines.length) {
+          const toks = lines[bodyStart].split("|").map((t) => t.trim());
+          const parsed = toks.map((t) => parseEmploymentExtraToken(t));
+          if (toks.length > 0 && parsed.every((x) => x !== null)) {
+            for (const x of parsed) Object.assign(extras, x);
+            bodyStart++;
+          } else break;
+        }
+        const descLines = lines.slice(bodyStart);
         const bullets = parseDescriptionToBullets(descLines.join("\n"));
         const cleanDesc = bullets.filter(Boolean).map((b) => `• ${stripLeadingMarkers(b)}`).join("\n");
         const { startDate, endDate } = datesMatch
           ? parseDateRange(datesMatch[1])
           : { startDate: "", endDate: "" };
+        const ongoing = /^present$/i.test(endDate.trim());
         return {
-          id: `intern-${idx}`,
+          id: `${idPrefix}-${idx}`,
           role: roleLine,
           company: compName || "Company",
           location: locName || undefined,
           startDate,
-          endDate,
+          endDate: ongoing ? "" : endDate,
           description: cleanDesc,
-        };
+          ...extras,
+          ...(ongoing ? { currentlyWorking: true } : {}),
+        } as InternshipEntry;
       })
       .filter((exp) => exp.role && exp.role.length < 100 && (exp.company || exp.description));
+}
+
+/** Formats structured experience entries into the flat studio-section text. */
+function formatExperienceEntries(entries: InternshipEntry[]): string {
+  const validInternships = (entries || []).filter(
+    (e) => e.role && e.role.length < 100 && (e.company || e.description)
+  );
+  return validInternships
+      .map((exp) => {
+        const lines: string[] = [];
+        if (exp.role) lines.push(exp.role);
+        const compParts: string[] = [];
+        if (exp.company) compParts.push(exp.company);
+        if (exp.location) compParts.push(`Location: ${exp.location}`);
+        const endLabel = exp.endDate || ((exp as { currentlyWorking?: boolean }).currentlyWorking && exp.startDate ? "Present" : "");
+        const dateStr = exp.startDate || endLabel ? `[ ${exp.startDate || ""} – ${endLabel} ]` : "";
+        if (dateStr) compParts.push(dateStr);
+        if (compParts.length > 0) lines.push(compParts.join(" | "));
+        const extraTokens = formatEmploymentExtras(exp as WorkExperienceEntry);
+        if (extraTokens.length > 0) lines.push(extraTokens.join(" | "));
+        if (exp.description) {
+          const bullets = parseDescriptionToBullets(exp.description);
+          const formatted = bullets.filter(Boolean).map((b) => `• ${stripLeadingMarkers(b)}`).join("\n");
+          lines.push(formatted || exp.description);
+        }
+        return lines.join("\n");
+      })
+      .join("\n\n");
+}
+
+/**
+ * Synchronizes sections edited in the Caret Editor back into the structured DocumentData model.
+ * Ensures that typed-out sections, customized text, empty sections, or deleted sections
+ * are immediately and accurately reflected in the Cairo-compliant Europass layout.
+ */
+export function syncSectionsToCvData(
+  sections: { heading?: string; content: string }[],
+  baseCv: DocumentData
+): DocumentData {
+  for (const c of baseCv.customSections ?? []) registerCustomSectionTitle(c.title);
+  const updatedCv: DocumentData = JSON.parse(JSON.stringify(baseCv));
+  const split = isSplitExperience(baseCv);
+
+  // 1. About Me
+  const aboutSec = findSectionById(sections, "aboutMe", split);
+  if (aboutSec && aboutSec.content.trim()) {
+    // Strip accidental contact/address line pollution from About Me summary
+    const cleanAbout = aboutSec.content
+      .replace(/(?:\r?\n|\s+)(?:Home\s+Address|Address)\s*[:\-]\s*[^\n.]+(?:\.)?/gi, "")
+      .trim();
+    updatedCv.aboutMe = cleanAbout;
+  } else if (aboutSec && !aboutSec.content.trim()) {
+    updatedCv.aboutMe = "";
+  } else if (!aboutSec) {
+    updatedCv.aboutMe = "";
+    if (updatedCv.sectionOrder) {
+      updatedCv.sectionOrder = updatedCv.sectionOrder.filter((id) => id !== "aboutMe" && id !== "about");
+    }
+  }
+
+  // 2. Work Experience (employment) and Internships. Legacy documents fold both into one
+  // "internships" section; schemaVersion >= 2 documents keep them separate.
+  const workSec = findSectionById(sections, "internships", split);
+  if (workSec && workSec.content.trim()) {
+    updatedCv.internships = parseExperienceContent(workSec.content, "intern");
   } else if (workSec && !workSec.content.trim()) {
     updatedCv.internships = [];
   } else if (!workSec) {
@@ -227,9 +309,20 @@ export function syncSectionsToCvData(
       updatedCv.sectionOrder = updatedCv.sectionOrder.filter((id) => id !== "internships");
     }
   }
+  const employmentSec = split ? findSectionById(sections, "employment", split) : undefined;
+  if (split) {
+    if (employmentSec && employmentSec.content.trim()) {
+      updatedCv.employment = parseExperienceContent(employmentSec.content, "work");
+    } else {
+      updatedCv.employment = [];
+      if (!employmentSec && updatedCv.sectionOrder) {
+        updatedCv.sectionOrder = updatedCv.sectionOrder.filter((id) => id !== "employment");
+      }
+    }
+  }
 
   // 3. Education
-  const eduSec = findSectionById(sections, "education");
+  const eduSec = findSectionById(sections, "education", split);
   if (eduSec && eduSec.content.trim()) {
     const entries = eduSec.content.split(/\n\n+/).filter(Boolean);
     updatedCv.education = entries.map((entryStr, idx) => {
@@ -242,18 +335,27 @@ export function syncSectionsToCvData(
       const gradeMatch = metaLine.match(/(?:Final grade|Score):\s*([^|]+)/i);
       const locMatch = metaLine.match(/(?:Location|Address|City):\s*([^|]+)/i);
       const webMatch = metaLine.match(/Website:\s*([^|]+)/i);
+      const extraFields: Partial<EducationEntry> = {};
       const otherParts = metaLine
         .split("|")
         .map((p) => p.trim())
-        .filter(
-          (p) =>
-            p &&
-            !/^(?:location|address|city|website|final\s*grade|score)\s*:\s*/i.test(p)
-        );
-      const { startDate, endDate } = datesMatch
+        .filter((p) => {
+          if (!p) return false;
+          const extra = parseEducationExtraToken(p);
+          if (extra) {
+            Object.assign(extraFields, extra);
+            return false;
+          }
+          return !/^(?:location|address|city|website|final\s*grade|score)\s*:\s*/i.test(p);
+        });
+      const { startDate, endDate: rawEnd } = datesMatch
         ? parseDateRange(datesMatch[1])
         : { startDate: "", endDate: "" };
+      const studying = /^present$/i.test(rawEnd.trim());
+      const endDate = studying ? "" : rawEnd;
       return {
+        ...extraFields,
+        ...(studying ? { currentlyStudying: true } : {}),
         id: `edu-${idx}`,
         qualification: qual,
         institution: instName,
@@ -275,10 +377,11 @@ export function syncSectionsToCvData(
   }
 
   // 4. English Language Certificate
-  const engSec = findSectionById(sections, "englishCertificate");
+  const engSec = findSectionById(sections, "englishCertificate", split);
   if (engSec && engSec.content.trim()) {
-    const content = engSec.content;
-    const bandMatch = content.match(/(?:Overall Band Score|Overall|Band|Score)\s*[-:]\s*([0-9.]+)/i);
+    const { primary: content, exams: parsedExams } = splitCertificateText(engSec.content);
+    updatedCv.languageExams = parsedExams.map((x, i) => ({ ...x, id: (baseCv.languageExams ?? [])[i]?.id ?? x.id }));
+    const bandMatch = content.match(/(?:Overall Band Score|Overall|Band|Score)\s*[-:]?\s*([0-9]+(?:\.[0-9]+)?)/i);
     const listeningMatch = content.match(/Listening\s*[-:]\s*([0-9.]+)/i);
     const readingMatch = content.match(/Reading\s*[-:]\s*([0-9.]+)/i);
     const writingMatch = content.match(/Writing\s*[-:]\s*([0-9.]+)/i);
@@ -286,9 +389,14 @@ export function syncSectionsToCvData(
     const trfMatch = content.match(/(?:Test Report Form Number|TRF Number|TRF)\s*[-:]\s*([a-zA-Z0-9]+)/i);
     const dateMatch = content.match(/(?:Issue Date|Date Taken|Test Date|Date)\s*[-:]\s*([^\n]+)/i);
 
-    updatedCv.englishCertificate = {
-      examName: "IELTS",
-      score: bandMatch ? bandMatch[1].trim() : updatedCv.englishCertificate?.score || "7.5",
+    // Never invent an exam name or score: keep what the CV already has, otherwise read it from the text.
+    const hasCertText = content.trim().length > 0;
+    const detectedExam = /ielts|international english language testing/i.test(content)
+      ? "IELTS"
+      : /toefl/i.test(content) ? "TOEFL" : /\bpte\b/i.test(content) ? "PTE" : /duolingo/i.test(content) ? "Duolingo" : undefined;
+    updatedCv.englishCertificate = !hasCertText ? undefined : {
+      examName: updatedCv.englishCertificate?.examName || detectedExam,
+      score: bandMatch ? bandMatch[1].trim() : updatedCv.englishCertificate?.score,
       listening: listeningMatch ? listeningMatch[1].trim() : updatedCv.englishCertificate?.listening,
       reading: readingMatch ? readingMatch[1].trim() : updatedCv.englishCertificate?.reading,
       writing: writingMatch ? writingMatch[1].trim() : updatedCv.englishCertificate?.writing,
@@ -298,15 +406,17 @@ export function syncSectionsToCvData(
     };
   } else if (engSec && !engSec.content.trim()) {
     updatedCv.englishCertificate = undefined;
+    updatedCv.languageExams = [];
   } else if (!engSec) {
     updatedCv.englishCertificate = undefined;
+    updatedCv.languageExams = [];
     if (updatedCv.sectionOrder) {
       updatedCv.sectionOrder = updatedCv.sectionOrder.filter((id) => id !== "englishCertificate");
     }
   }
 
   // 5. Skills
-  const skillsSecs = sections.filter((s) => headingToSectionId(s.heading || "") === "skills");
+  const skillsSecs = sections.filter((s) => headingToSectionId(s.heading || "", { splitExperience: split }) === "skills");
   const skillsSec = skillsSecs.find((s) => s.content && s.content.trim().length > 0) || skillsSecs[0];
   if (skillsSec) {
     // Keep a user-chosen heading (e.g. "TECHNICAL SKILLS"); the stock headings mean "no override".
@@ -332,7 +442,7 @@ export function syncSectionsToCvData(
   }
 
   // 6. Certifications
-  const certSec = findSectionById(sections, "certifications");
+  const certSec = findSectionById(sections, "certifications", split);
   if (certSec && certSec.content.trim()) {
     const rawChunks = certSec.content.split(/\n\s*\n+/).filter(Boolean);
     const consolidatedEntries: string[] = [];
@@ -393,7 +503,7 @@ export function syncSectionsToCvData(
   }
 
   // 7. Hobbies
-  const hobbySec = findSectionById(sections, "hobbies");
+  const hobbySec = findSectionById(sections, "hobbies", split);
   if (hobbySec && hobbySec.content.trim()) {
     const hobbiesList = hobbySec.content
       .split(/[•,\n]+/)
@@ -410,7 +520,7 @@ export function syncSectionsToCvData(
   }
 
   // 8. Declaration / Visa Compliance Intent
-  const declSec = findSectionById(sections, "declaration");
+  const declSec = findSectionById(sections, "declaration", split);
   if (declSec && declSec.content.trim()) {
     updatedCv.declaration = declSec.content;
   } else if (declSec && !declSec.content.trim()) {
@@ -420,7 +530,7 @@ export function syncSectionsToCvData(
   // section of every CV and must always remain (it is restored into the studio sections).
 
   // 9. Language Skills & Mother Tongue
-  const langSec = findSectionById(sections, "languages");
+  const langSec = findSectionById(sections, "languages", split);
   if (langSec && langSec.content.trim()) {
     const raw = langSec.content;
     const mtMatch =
@@ -428,6 +538,7 @@ export function syncSectionsToCvData(
       raw.match(/(?:native\s*language|mother\s*language)[-:]\s*([^\n,]+)/i);
     if (mtMatch && mtMatch[1]) {
       updatedCv.motherTongue = mtMatch[1].trim();
+      updatedCv.motherTongues = splitTopLevel(mtMatch[1], /[;,/]/);
     }
     const otherMatch = raw.match(/other\s*language(?:\(s\))?\s*[-:]\s*([^\n]+)/i);
     if (otherMatch && otherMatch[1] && otherMatch[1].trim()) {
@@ -459,9 +570,11 @@ export function syncSectionsToCvData(
     }
   } else if (langSec && !langSec.content.trim()) {
     updatedCv.motherTongue = "";
+    updatedCv.motherTongues = [];
     updatedCv.languages = [];
   } else if (!langSec) {
     updatedCv.motherTongue = "";
+    updatedCv.motherTongues = [];
     updatedCv.languages = [];
     if (updatedCv.sectionOrder) {
       updatedCv.sectionOrder = updatedCv.sectionOrder.filter((id) => id !== "languages");
@@ -492,7 +605,7 @@ export function syncSectionsToCvData(
   }
 
   // 11. Academic Projects
-  const projSec = findSectionById(sections, "academicProjects");
+  const projSec = findSectionById(sections, "academicProjects", split);
   if (projSec && projSec.content.trim()) {
     const entries = projSec.content.split(/\n\n+/).filter(Boolean);
     updatedCv.academicProjects = entries.map((entryStr, idx) => {
@@ -507,7 +620,7 @@ export function syncSectionsToCvData(
   }
 
   // 12. Achievements & Awards
-  const achSec = findSectionById(sections, "achievements");
+  const achSec = findSectionById(sections, "achievements", split);
   if (achSec && achSec.content.trim()) {
     const entries = achSec.content.split(/[•\n]+/).map((l) => l.trim()).filter(Boolean);
     updatedCv.achievements = entries.map((ach, idx) => ({
@@ -517,7 +630,7 @@ export function syncSectionsToCvData(
   }
 
   // 13. Leadership & Responsibilities
-  const leaderSec = findSectionById(sections, "leadershipActivities");
+  const leaderSec = findSectionById(sections, "leadershipActivities", split);
   if (leaderSec && leaderSec.content.trim()) {
     const entries = leaderSec.content.split(/\n\n+/).filter(Boolean);
     updatedCv.leadershipActivities = entries.map((entryStr, idx) => {
@@ -540,7 +653,7 @@ export function syncSectionsToCvData(
   }
 
   // 14. Academic Interests
-  const interestSec = findSectionById(sections, "academicInterests");
+  const interestSec = findSectionById(sections, "academicInterests", split);
   if (interestSec && interestSec.content.trim()) {
     const hasLines = /[\n•]/.test(interestSec.content);
     // A pasted prose paragraph (full sentences) stays whole; only short comma lists are split.
@@ -561,7 +674,7 @@ export function syncSectionsToCvData(
   }
 
   // 15. Volunteering
-  const volSec = findSectionById(sections, "volunteering");
+  const volSec = findSectionById(sections, "volunteering", split);
   if (volSec && volSec.content.trim()) {
     const entries = volSec.content.split(/\n\n+/).filter(Boolean);
     updatedCv.volunteering = entries.map((entryStr, idx) => {
@@ -588,7 +701,7 @@ export function syncSectionsToCvData(
   }
 
   // 16. Recommendations
-  const recSec = findSectionById(sections, "recommendations");
+  const recSec = findSectionById(sections, "recommendations", split);
   if (recSec && recSec.content.trim()) {
     const entries = recSec.content.split(/\n\n+/).filter(Boolean);
     updatedCv.recommendations = entries.map((entryStr, idx) => {
@@ -613,7 +726,7 @@ export function syncSectionsToCvData(
     const customs: NonNullable<DocumentData["customSections"]> = [];
     for (const sec of sections) {
       const heading = (sec.heading || "").trim();
-      if (!heading || headingToSectionId(heading) !== null) continue;
+      if (!heading || headingToSectionId(heading, { splitExperience: split }) !== null) continue;
       const prev = prevCustom.find((c) => c.title.trim().toLowerCase() === heading.toLowerCase());
       customs.push({
         id: prev?.id ?? customSectionId(heading),
@@ -629,7 +742,7 @@ export function syncSectionsToCvData(
   for (const sec of sections) {
     if (sec.heading) {
       const id =
-        headingToSectionId(sec.heading) ??
+        headingToSectionId(sec.heading, { splitExperience: split }) ??
         updatedCv.customSections?.find((c) => c.title.trim().toLowerCase() === sec.heading!.trim().toLowerCase())?.id ??
         null;
       if (id && !detectedOrder.includes(id)) {
@@ -643,6 +756,7 @@ export function syncSectionsToCvData(
   const removedSectionIds = new Set<string>();
   if (!aboutSec) { removedSectionIds.add("aboutMe"); removedSectionIds.add("about"); }
   if (!workSec) removedSectionIds.add("internships");
+  if (split && !employmentSec) removedSectionIds.add("employment");
   if (!eduSec) removedSectionIds.add("education");
   if (!engSec) removedSectionIds.add("englishCertificate");
   if (!skillsSec) removedSectionIds.add("skills");
@@ -690,41 +804,28 @@ export function syncCvDataToSections(
 ): { heading: string; content: string }[] {
   for (const c of cv.customSections ?? []) registerCustomSectionTitle(c.title);
   const sections = existingSections.map((s) => ({ ...s }));
+  const split = isSplitExperience(cv);
 
   // 1. About Me
-  const aboutIdx = findSectionIndexById(sections, "aboutMe");
+  const aboutIdx = findSectionIndexById(sections, "aboutMe", split);
   if (cv.aboutMe !== undefined && aboutIdx >= 0) {
     sections[aboutIdx].content = cv.aboutMe || "";
   }
 
-  // 2. Work Experience / Internships
-  const workIdx = findSectionIndexById(sections, "internships");
+  // 2. Work Experience (employment) / Internships
+  const workIdx = findSectionIndexById(sections, "internships", split);
   if (cv.internships !== undefined && workIdx >= 0) {
-    const validInternships = (cv.internships || []).filter(
-      (e) => e.role && e.role.length < 100 && (e.company || e.description)
-    );
-    sections[workIdx].content = validInternships
-      .map((exp) => {
-        const lines: string[] = [];
-        if (exp.role) lines.push(exp.role);
-        const compParts: string[] = [];
-        if (exp.company) compParts.push(exp.company);
-        if (exp.location) compParts.push(`Location: ${exp.location}`);
-        const dateStr = exp.startDate || exp.endDate ? `[ ${exp.startDate || ""} – ${exp.endDate || ""} ]` : "";
-        if (dateStr) compParts.push(dateStr);
-        if (compParts.length > 0) lines.push(compParts.join(" | "));
-        if (exp.description) {
-          const bullets = parseDescriptionToBullets(exp.description);
-          const formatted = bullets.filter(Boolean).map((b) => `• ${stripLeadingMarkers(b)}`).join("\n");
-          lines.push(formatted || exp.description);
-        }
-        return lines.join("\n");
-      })
-      .join("\n\n");
+    sections[workIdx].content = formatExperienceEntries(cv.internships);
+  }
+  if (split) {
+    const employmentIdx = findSectionIndexById(sections, "employment", split);
+    if (cv.employment !== undefined && employmentIdx >= 0) {
+      sections[employmentIdx].content = formatExperienceEntries(cv.employment);
+    }
   }
 
   // 3. Education
-  const eduIdx = findSectionIndexById(sections, "education");
+  const eduIdx = findSectionIndexById(sections, "education", split);
   if (cv.education !== undefined && eduIdx >= 0) {
     const validEdu = sortEducationEntries(
       (cv.education || []).filter((e) => e.qualification || e.institution)
@@ -733,7 +834,7 @@ export function syncCvDataToSections(
       .map((edu) => {
         const lines = [
           edu.qualification || "Degree",
-          `${edu.institution || ""} [ ${edu.startDate || ""} – ${edu.endDate || ""} ]`,
+          `${edu.institution || ""} [ ${edu.startDate || ""} – ${edu.endDate || (edu.currentlyStudying && edu.startDate ? "Present" : "")} ]`,
         ];
         const meta = [
           edu.address ? `Location: ${edu.address}` : "",
@@ -743,6 +844,8 @@ export function syncCvDataToSections(
           .filter(Boolean)
           .join(" | ");
         if (meta) lines.push(meta);
+        const extraTokens = formatEducationExtras(edu);
+        if (extraTokens.length > 0) lines.push(extraTokens.join(" | "));
         if (edu.description) {
           const extraDesc = edu.description
             .split("|")
@@ -763,7 +866,7 @@ export function syncCvDataToSections(
   }
 
   // 4. Skills
-  let skillsIdx = findSectionIndexById(sections, "skills");
+  let skillsIdx = findSectionIndexById(sections, "skills", split);
   if (cv.skills && cv.skills.length > 0 && skillsIdx < 0) {
     const declIdx = sections.findIndex((s) => s.heading?.toLowerCase().includes("declaration"));
     const insertPos = declIdx >= 0 ? declIdx : sections.length;
@@ -782,13 +885,13 @@ export function syncCvDataToSections(
   }
 
   // 5. Hobbies
-  const hobbiesIdx = findSectionIndexById(sections, "hobbies");
+  const hobbiesIdx = findSectionIndexById(sections, "hobbies", split);
   if (cv.hobbies !== undefined && hobbiesIdx >= 0) {
     sections[hobbiesIdx].content = (cv.hobbies || []).map((h) => h.name).filter(Boolean).join(" • ");
   }
 
   // 6. Certifications
-  let certsIdx = findSectionIndexById(sections, "certifications");
+  let certsIdx = findSectionIndexById(sections, "certifications", split);
   if (cv.certifications && cv.certifications.length > 0 && certsIdx < 0) {
     const declIdx = sections.findIndex((s) => s.heading?.toLowerCase().includes("declaration"));
     const insertPos = declIdx >= 0 ? declIdx : sections.length;
@@ -805,8 +908,8 @@ export function syncCvDataToSections(
   }
 
   // 7. Languages
-  let langIdx = findSectionIndexById(sections, "languages");
-  if ((cv.motherTongue || (cv.languages && cv.languages.length > 0)) && langIdx < 0) {
+  let langIdx = findSectionIndexById(sections, "languages", split);
+  if ((cv.motherTongue || (cv.motherTongues && cv.motherTongues.length > 0) || (cv.languages && cv.languages.length > 0)) && langIdx < 0) {
     const declIdx = sections.findIndex((s) => s.heading?.toLowerCase().includes("declaration"));
     const insertPos = declIdx >= 0 ? declIdx : sections.length;
     sections.splice(insertPos, 0, { heading: "LANGUAGE SKILLS", content: "" });
@@ -814,14 +917,29 @@ export function syncCvDataToSections(
   }
   if ((cv.motherTongue !== undefined || cv.languages !== undefined) && langIdx >= 0) {
     const parts: string[] = [];
-    if (cv.motherTongue?.trim()) parts.push(`Mother tongue(s): ${cv.motherTongue.trim()}`);
+    const mts = (cv.motherTongues ?? []).map((m) => m.trim()).filter(Boolean);
+    const mtText = mts.length > 0 ? mts.join(", ") : cv.motherTongue?.trim();
+    if (mtText) parts.push(`Mother tongue(s): ${mtText}`);
     const other = (cv.languages || []).filter((l) => l.language?.trim()).map(formatOtherLanguage);
     if (other.length > 0) parts.push(`Other language(s): ${other.join("; ")}`);
     sections[langIdx].content = parts.join("\n");
   }
 
+  // 7b. English language certificate + other language examinations
+  let engIdx = findSectionIndexById(sections, "englishCertificate", split);
+  const certText = formatCertificateSectionText(cv.englishCertificate, cv.languageExams);
+  if (certText && engIdx < 0) {
+    const declIdx = sections.findIndex((s) => s.heading?.toLowerCase().includes("declaration"));
+    const insertPos = declIdx >= 0 ? declIdx : sections.length;
+    sections.splice(insertPos, 0, { heading: "ENGLISH LANGUAGE CERTIFICATE", content: "" });
+    engIdx = insertPos;
+  }
+  if (engIdx >= 0 && (certText || cv.englishCertificate !== undefined || cv.languageExams !== undefined)) {
+    sections[engIdx].content = certText;
+  }
+
   // 8. Academic Projects
-  let projIdx = findSectionIndexById(sections, "academicProjects");
+  let projIdx = findSectionIndexById(sections, "academicProjects", split);
   if (cv.academicProjects && cv.academicProjects.length > 0 && projIdx < 0) {
     const declIdx = sections.findIndex((s) => s.heading?.toLowerCase().includes("declaration"));
     const insertPos = declIdx >= 0 ? declIdx : sections.length;
@@ -835,7 +953,7 @@ export function syncCvDataToSections(
   }
 
   // 9. Academic Interests
-  const intIdx = findSectionIndexById(sections, "academicInterests");
+  const intIdx = findSectionIndexById(sections, "academicInterests", split);
   if (cv.academicInterests !== undefined && intIdx >= 0) {
     sections[intIdx].content = (cv.academicInterests || [])
       .map((i) => (i.name ? `• ${i.name.replace(/^[•\-*0-9.)\s]+/, "").trim()}` : ""))
@@ -844,13 +962,13 @@ export function syncCvDataToSections(
   }
 
   // 10. Achievements & Awards
-  const achIdx = findSectionIndexById(sections, "achievements");
+  const achIdx = findSectionIndexById(sections, "achievements", split);
   if (cv.achievements !== undefined && achIdx >= 0) {
     sections[achIdx].content = (cv.achievements || []).map((a) => a.title).filter(Boolean).join("\n");
   }
 
   // 11. Leadership & Extracurricular
-  const leadIdx = findSectionIndexById(sections, "leadershipActivities");
+  const leadIdx = findSectionIndexById(sections, "leadershipActivities", split);
   if (cv.leadershipActivities !== undefined && leadIdx >= 0) {
     sections[leadIdx].content = (cv.leadershipActivities || [])
       .map((l) => [l.activity, [l.organisation, l.duration ? `[ ${l.duration} ]` : null].filter(Boolean).join(" "), l.description].filter(Boolean).join("\n"))
@@ -858,7 +976,7 @@ export function syncCvDataToSections(
   }
 
   // 12. Volunteering
-  const volIdx = findSectionIndexById(sections, "volunteering");
+  const volIdx = findSectionIndexById(sections, "volunteering", split);
   if (cv.volunteering !== undefined && volIdx >= 0) {
     sections[volIdx].content = (cv.volunteering || [])
       .map((v) => [v.role, [v.organization, v.startDate || v.endDate ? `[ ${v.startDate || ""} – ${v.endDate || ""} ]` : null].filter(Boolean).join(" "), v.description].filter(Boolean).join("\n"))
@@ -866,7 +984,7 @@ export function syncCvDataToSections(
   }
 
   // 13. Recommendations
-  const recIdx = findSectionIndexById(sections, "recommendations");
+  const recIdx = findSectionIndexById(sections, "recommendations", split);
   if (cv.recommendations !== undefined && recIdx >= 0) {
     sections[recIdx].content = (cv.recommendations || [])
       .map((r) => [r.recommenderName, [r.recommenderTitle, r.organization].filter(Boolean).join(", "), r.text ? `"${r.text}"` : null].filter(Boolean).join("\n"))
@@ -908,7 +1026,7 @@ export function syncCvDataToSections(
 
     return [...sections]
       .map((sec, originalIdx) => {
-        const secId = sec.heading ? headingToSectionId(sec.heading) : null;
+        const secId = sec.heading ? headingToSectionId(sec.heading, { splitExperience: split }) : null;
         const mappedIdx = secId !== null ? orderIndexMap.get(secId) : undefined;
         return {
           sec,
@@ -1036,4 +1154,34 @@ export function normalizeInternshipPaste(raw: string): string {
       return [role, compLine, ...lines.slice(2)].join("\n");
     })
     .join("\n\n");
+}
+
+/**
+ * Builds the flat studio sections (heading + text) for a whole CV from structured data.
+ * Used where no editor sections exist (e.g. DOCX export from the CV builder), so every
+ * section the CV carries is exported, in the CV's own order. Empty sections are dropped.
+ * Hidden sections must already have been removed from `cv` (see prepareExportData).
+ */
+export function buildFlatSectionsFromCv(cv: DocumentData): { heading: string; content: string }[] {
+  const split = isSplitExperience(cv);
+  const base: { heading: string; content: string }[] = [
+    { heading: "ABOUT ME", content: "" },
+    { heading: "EDUCATION AND TRAINING", content: "" },
+    ...(split
+      ? [{ heading: "WORK EXPERIENCE", content: "" }, { heading: "INTERNSHIPS", content: "" }]
+      : [{ heading: "WORK EXPERIENCE / INTERNSHIPS", content: "" }]),
+    { heading: "LANGUAGE SKILLS", content: "" },
+    { heading: "ENGLISH LANGUAGE CERTIFICATE", content: "" },
+    { heading: cv.skillsTitle?.trim() ? cv.skillsTitle.trim().toUpperCase() : "DIGITAL SKILLS", content: "" },
+    { heading: "CERTIFICATIONS", content: "" },
+    { heading: "PROJECTS", content: "" },
+    { heading: "ACADEMIC INTERESTS", content: "" },
+    { heading: "ACHIEVEMENTS AND AWARDS", content: "" },
+    { heading: "LEADERSHIP AND EXTRACURRICULAR ACTIVITIES", content: "" },
+    { heading: "VOLUNTEERING", content: "" },
+    { heading: "RECOMMENDATIONS", content: "" },
+    { heading: "HOBBIES AND INTERESTS", content: "" },
+    { heading: "DECLARATION", content: "" },
+  ];
+  return syncCvDataToSections(cv, base).filter((s) => s.content.trim().length > 0);
 }

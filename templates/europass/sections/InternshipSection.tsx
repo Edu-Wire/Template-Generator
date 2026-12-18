@@ -1,5 +1,5 @@
 import { memo, useState } from "react";
-import type { InternshipEntry } from "@/types";
+import type { InternshipEntry, WorkExperienceEntry } from "@/types";
 import styles from "../europass.module.css";
 import { EuropassSectionTitle } from "../EuropassSectionTitle";
 import { parseDescriptionToBullets, stripLeadingMarkers } from "../utils/descriptionParser";
@@ -148,6 +148,7 @@ export const InternshipSection = memo(function InternshipSection({
                   <EditableDateRange
                     startDate={item.startDate}
                     endDate={item.endDate}
+                    ongoing={Boolean((item as { currentlyWorking?: boolean }).currentlyWorking)}
                     onUpdate={(patch) => onUpdate?.(item.id, patch)}
                     isInteractive={isInteractive}
                     className={styles.datesBadge}
@@ -155,6 +156,30 @@ export const InternshipSection = memo(function InternshipSection({
                 )}
               </div>
             )}
+
+            {!item.hideHeader && (() => {
+              const w = item as WorkExperienceEntry;
+              const place = [w.city, w.country].filter((v) => v?.trim()).join(", ");
+              const meta = [w.employmentType, w.department, w.sector, place]
+                .map((v) => v?.trim())
+                .filter(Boolean)
+                .join(" | ");
+              const site = w.website?.trim();
+              if (!meta && !site) return null;
+              return (
+                <div className={styles.educationDetails}>
+                  {meta}
+                  {site && (
+                    <>
+                      {meta && <span className={styles.pipeDivider}> | </span>}
+                      <a href={site} data-pdf-link={site} className={styles.blueLink}>
+                        {site}
+                      </a>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
 
             {isInteractive && onUpdate ? (
               bullets.length === 0 ? (

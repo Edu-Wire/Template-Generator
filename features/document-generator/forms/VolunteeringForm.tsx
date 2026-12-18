@@ -28,6 +28,8 @@ export function VolunteeringForm() {
           <EntryCardHeader
             index={idx}
             onRemove={() => removeVolunteering(entry.id)}
+            listKey="volunteering"
+            entryId={entry.id}
           />
 
           <div className="grid grid-cols-2 gap-3">

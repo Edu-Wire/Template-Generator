@@ -2,7 +2,7 @@
 
 import { useDocumentContext } from "../state/DocumentContext";
 import { PreviewScaler } from "./PreviewScaler";
-import { EuropassTemplate } from "@/templates/europass/EuropassTemplate";
+import { CvTemplateRenderer } from "@/templates/CvTemplateRenderer";
 
 /**
  * Live A4 preview panel.
@@ -15,7 +15,7 @@ export function DocumentPreview() {
   return (
     <div className="w-full flex justify-center pb-8">
       <PreviewScaler contentWidth={794}>
-        <EuropassTemplate data={data} />
+        <CvTemplateRenderer data={data} />
       </PreviewScaler>
     </div>
   );

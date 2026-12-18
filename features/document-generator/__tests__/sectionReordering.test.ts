@@ -32,7 +32,7 @@ describe("Resume Section Dynamic Reordering Engine", () => {
   });
 
   it("should move a section down when MOVE_SECTION direction is 'down'", () => {
-    // Default: aboutMe (0), education (1), internships (2)...
+    // Default (all known sections): aboutMe (0), education (1), employment (2), internships (3)...
     const state = documentReducer(initialData, {
       type: "MOVE_SECTION",
       payload: { sectionId: "education", direction: "down" },
@@ -40,7 +40,7 @@ describe("Resume Section Dynamic Reordering Engine", () => {
 
     assert.ok(state.sectionOrder);
     assert.strictEqual(state.sectionOrder[0], "aboutMe");
-    assert.strictEqual(state.sectionOrder[1], "internships");
+    assert.strictEqual(state.sectionOrder[1], "employment");
     assert.strictEqual(state.sectionOrder[2], "education");
   });
 

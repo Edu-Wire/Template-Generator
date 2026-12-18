@@ -185,6 +185,8 @@ function UserPlusIcon({ className = "w-3.5 h-3.5" }: { className?: string }) {
   );
 }
 
+import { SIMPLE_CV_THEMES, SIMPLE_CV_THEME_IDS } from "@/templates/simple/themes";
+
 interface ResumeWorkspaceHeaderProps {
   documentTitle?: string;
   studentName?: string;
@@ -204,9 +206,18 @@ interface ResumeWorkspaceHeaderProps {
   totalSectionsCount: number;
   activeSectionsCount?: number;
   isSavingDraft?: boolean;
+  /** Persistent save state: "unsaved-new" = no draft exists yet for this CV. */
+  saveStatus?: "saving" | "saved" | "unsaved" | "unsaved-new";
+  lastSavedAt?: string | null;
   savedNoticeText?: string | null;
   onSaveDraft?: () => void;
   onOpenDrafts?: () => void;
+  /** Re-fetches the student from the CRM and merges changes without overwriting edits. */
+  onRefreshFromCrm?: () => void;
+  /** Explicit, disclosed export that embeds the editable CV inside the PDF. */
+  onGenerateEditablePdf?: () => void;
+  onDownloadDocx?: () => void;
+  isRefreshingCrm?: boolean;
   draftCount?: number;
   onNewResume?: () => void;
   onOpenRawData?: () => void;
@@ -216,6 +227,12 @@ interface ResumeWorkspaceHeaderProps {
   pdfErrorMessage?: string | null;
   viewMode?: "split" | "editor" | "preview" | "edit";
   onViewModeChange?: (mode: "split" | "editor" | "preview" | "edit") => void;
+  /** CV layout. Presentation only — the content is the same for both. */
+  cvTemplate?: "europass" | "simple";
+  onCvTemplateChange?: (template: "europass" | "simple") => void;
+  /** Simple CV theme; the picker only shows while the Simple layout is selected. */
+  cvTheme?: import("@/types").CvThemeId;
+  onCvThemeChange?: (theme: import("@/types").CvThemeId) => void;
   isContextOpen?: boolean;
   onToggleContext?: () => void;
   isSidebarCollapsed?: boolean;
@@ -243,9 +260,15 @@ export function ResumeWorkspaceHeader({
   totalSectionsCount,
   activeSectionsCount,
   isSavingDraft = false,
+  saveStatus = "unsaved-new",
+  lastSavedAt,
   savedNoticeText,
   onSaveDraft,
   onOpenDrafts,
+  onRefreshFromCrm,
+  onGenerateEditablePdf,
+  onDownloadDocx,
+  isRefreshingCrm = false,
   draftCount = 0,
   onNewResume,
   onOpenRawData,
@@ -255,6 +278,10 @@ export function ResumeWorkspaceHeader({
   pdfErrorMessage,
   viewMode = "split",
   onViewModeChange,
+  cvTemplate = "europass",
+  onCvTemplateChange,
+  cvTheme = "classic",
+  onCvThemeChange,
   isContextOpen = false,
   onToggleContext,
   isSidebarCollapsed = false,
@@ -445,16 +472,28 @@ export function ResumeWorkspaceHeader({
             <div className="flex items-center bg-slate-100/90 p-0.5 rounded-lg border border-slate-200/80 text-xs flex-shrink-0">
               <button
                 type="button"
-                onClick={() => onViewModeChange("edit")}
+                onClick={() => onViewModeChange("split")}
                 className={`h-7 px-2.5 sm:px-3 rounded-md transition-all cursor-pointer flex items-center gap-1.5 text-xs ${
-                  viewMode !== "preview"
+                  viewMode === "split"
                     ? "bg-white text-slate-900 font-semibold shadow-2xs"
                     : "text-slate-500 hover:text-slate-900"
                 }`}
-                title="Interactive editing mode"
+                title="Forms with live preview"
               >
                 <PencilIcon className="w-3 h-3 text-slate-500" />
                 <span>Edit</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onViewModeChange("edit")}
+                className={`h-7 px-2.5 sm:px-3 rounded-md transition-all cursor-pointer flex items-center gap-1.5 text-xs ${
+                  viewMode === "edit"
+                    ? "bg-white text-slate-900 font-semibold shadow-2xs"
+                    : "text-slate-500 hover:text-slate-900"
+                }`}
+                title="Edit directly on the document"
+              >
+                <span>Inline</span>
               </button>
               <button
                 type="button"
@@ -470,6 +509,50 @@ export function ResumeWorkspaceHeader({
                 <span>Preview</span>
               </button>
             </div>
+          )}
+
+          {/* CV layout: Europass or Simple (same content, different template) */}
+          {onCvTemplateChange && (
+            <div
+              role="group"
+              aria-label="CV layout"
+              className="flex items-center bg-slate-100/90 p-0.5 rounded-lg border border-slate-200/80 text-xs flex-shrink-0"
+            >
+              {(["europass", "simple"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  id={`resume-template-${t}-btn`}
+                  aria-pressed={cvTemplate === t}
+                  onClick={() => onCvTemplateChange(t)}
+                  className={`h-7 px-2.5 rounded-md transition-all cursor-pointer text-xs ${
+                    cvTemplate === t ? "bg-white text-slate-900 font-semibold shadow-2xs" : "text-slate-500 hover:text-slate-900"
+                  }`}
+                  title={t === "europass" ? "Europass layout" : "Simple one-column layout"}
+                >
+                  {t === "europass" ? "Europass" : "Simple"}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {cvTemplate === "simple" && onCvThemeChange && (
+            <label className="flex items-center gap-1.5 text-xs text-slate-500 flex-shrink-0">
+              <span className="sr-only sm:not-sr-only">Theme</span>
+              <select
+                id="resume-theme-select"
+                value={cvTheme}
+                onChange={(e) => onCvThemeChange(e.target.value as import("@/types").CvThemeId)}
+                className="h-7 rounded-md border border-slate-200 bg-white px-1.5 text-xs text-slate-800 cursor-pointer"
+                title={SIMPLE_CV_THEMES[cvTheme]?.description}
+              >
+                {SIMPLE_CV_THEME_IDS.map((id) => (
+                  <option key={id} value={id}>
+                    {SIMPLE_CV_THEMES[id].label}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
 
           <div className="hidden sm:block h-3.5 w-px bg-slate-200 mx-0.5 flex-shrink-0" />
@@ -523,10 +606,23 @@ export function ResumeWorkspaceHeader({
         {/* ── Right Group: Saved Status + Context Trigger + Generate PDF + More Menu ── */}
         <div className="flex items-center gap-2 flex-shrink-0">
           {/* Subtle save indicator */}
-          {savedNoticeText ? (
-            <span className="hidden sm:flex items-center gap-1 text-[11px] text-emerald-700 font-medium px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 shadow-2xs flex-shrink-0">
-              <CheckIcon className="w-3 h-3 text-emerald-600" />
-              <span>Saved</span>
+          {savedNoticeText && savedNoticeText.startsWith("⚠") ? (
+            <span
+              role="alert"
+              data-testid="save-warning"
+              className="flex items-center gap-1 text-[11px] text-amber-800 font-medium px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300 shadow-2xs max-w-[320px]"
+              title={savedNoticeText}
+            >
+              <span className="truncate">{savedNoticeText}</span>
+            </span>
+          ) : savedNoticeText ? (
+            <span
+              className="hidden sm:flex items-center gap-1 text-[11px] text-emerald-700 font-medium px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 shadow-2xs max-w-[320px]"
+              title={savedNoticeText}
+              data-testid="save-notice"
+            >
+              <CheckIcon className="w-3 h-3 text-emerald-600 flex-shrink-0" />
+              <span className="truncate">{savedNoticeText.replace(/^✓\s*/, "")}</span>
             </span>
           ) : isSavingDraft ? (
             <span className="text-[11px] text-slate-400 flex items-center gap-1 flex-shrink-0">
@@ -534,6 +630,76 @@ export function ResumeWorkspaceHeader({
               <span>Saving…</span>
             </span>
           ) : null}
+
+          {/* Persistent Save Draft button: always shows whether the CV is saved */}
+          {onSaveDraft && (
+            <button
+              type="button"
+              id="resume-save-draft-btn"
+              data-testid="save-draft-btn"
+              data-save-status={saveStatus}
+              onClick={onSaveDraft}
+              disabled={saveStatus === "saving" || saveStatus === "saved"}
+              className={`h-8 px-3 rounded-lg border text-xs font-medium transition-colors shadow-2xs flex items-center gap-1.5 flex-shrink-0 ${
+                saveStatus === "saved"
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200 cursor-default"
+                  : saveStatus === "saving"
+                  ? "bg-white text-slate-500 border-slate-200/90 cursor-wait"
+                  : "bg-white hover:bg-slate-50 text-slate-800 border-slate-300 cursor-pointer"
+              }`}
+              title={
+                saveStatus === "saved"
+                  ? `All changes saved${lastSavedAt ? ` at ${lastSavedAt}` : ""}`
+                  : saveStatus === "saving"
+                  ? "Saving…"
+                  : saveStatus === "unsaved"
+                  ? "You have unsaved changes — click to save the draft"
+                  : "Not saved yet — click to save this CV as a draft"
+              }
+            >
+              {saveStatus === "saving" ? (
+                <SpinnerIcon className="w-3.5 h-3.5 animate-spin" />
+              ) : saveStatus === "saved" ? (
+                <CheckIcon className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <SaveIcon className="w-3.5 h-3.5 text-slate-500" />
+              )}
+              <span>
+                {saveStatus === "saving"
+                  ? "Saving…"
+                  : saveStatus === "saved"
+                  ? "Saved"
+                  : "Save Draft"}
+              </span>
+              {saveStatus === "saved" && lastSavedAt && (
+                <span className="hidden lg:inline text-[10px] text-emerald-600/80">{lastSavedAt}</span>
+              )}
+              {(saveStatus === "unsaved" || saveStatus === "unsaved-new") && (
+                <span
+                  className="w-1.5 h-1.5 rounded-full bg-amber-500"
+                  aria-label={saveStatus === "unsaved" ? "Unsaved changes" : "Not saved yet"}
+                />
+              )}
+            </button>
+          )}
+
+          {/* Saved drafts list */}
+          {onOpenDrafts && (
+            <button
+              type="button"
+              id="resume-drafts-btn"
+              onClick={onOpenDrafts}
+              className="h-8 px-2.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors shadow-2xs flex items-center gap-1.5 cursor-pointer flex-shrink-0"
+              title="Open saved drafts"
+            >
+              <span>Drafts</span>
+              {draftCount > 0 && (
+                <span className="text-[10px] font-semibold px-1.5 rounded-full bg-slate-100 text-slate-600">
+                  {draftCount}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* Profile & Target Context Drawer Trigger */}
           {onToggleContext && (
@@ -612,6 +778,63 @@ export function ResumeWorkspaceHeader({
                       <span className="flex items-center gap-2.5">
                         <SaveIcon className="w-3.5 h-3.5 text-slate-500" />
                         <span>Save Draft</span>
+                      </span>
+                    </button>
+                  )}
+
+                  {onRefreshFromCrm && (
+                    <button
+                      type="button"
+                      id="resume-menu-refresh-crm-btn"
+                      disabled={isRefreshingCrm}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onRefreshFromCrm();
+                      }}
+                      className="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center justify-between cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      role="menuitem"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <span className="w-3.5 text-center text-slate-500" aria-hidden="true">↻</span>
+                        <span>{isRefreshingCrm ? "Refreshing from CRM…" : "Refresh from CRM"}</span>
+                      </span>
+                    </button>
+                  )}
+
+                  {onDownloadDocx && (
+                    <button
+                      type="button"
+                      id="resume-menu-docx-btn"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onDownloadDocx();
+                      }}
+                      className="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center justify-between cursor-pointer"
+                      role="menuitem"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <DownloadIcon className="w-3.5 h-3.5 text-slate-500" />
+                        <span>Download Word (.docx)</span>
+                      </span>
+                    </button>
+                  )}
+
+                  {onGenerateEditablePdf && (
+                    <button
+                      type="button"
+                      id="resume-menu-editable-pdf-btn"
+                      disabled={isGeneratingPdf}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onGenerateEditablePdf();
+                      }}
+                      className="w-full text-left px-3.5 py-2 hover:bg-slate-50 flex items-center justify-between cursor-pointer disabled:opacity-50"
+                      role="menuitem"
+                      title="Embeds the CV data inside the PDF so it can be re-imported. Share only with people who may see it."
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <DownloadIcon className="w-3.5 h-3.5 text-slate-500" />
+                        <span>Download editable PDF…</span>
                       </span>
                     </button>
                   )}

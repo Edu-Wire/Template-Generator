@@ -7,6 +7,7 @@
  */
 
 import type { ResumeDraftRecord } from "../types/draft";
+import { generateId } from "@/lib/generateId";
 
 const RESUME_DRAFTS_STORAGE_KEY = "resume_saved_drafts_v1";
 
@@ -47,64 +48,113 @@ export function getLatestResumeDraft(): ResumeDraftRecord | null {
   return drafts.length > 0 ? drafts[0] : null;
 }
 
+type DraftInput = Omit<ResumeDraftRecord, "id" | "savedAt"> & { id?: string };
+
 /**
- * Saves a new resume draft or updates an existing draft.
- * Returns the saved ResumeDraftRecord.
+ * Draft ids are opaque and never derived from the student's name (two students can share a
+ * name). Scope to a student/application via the `studentId` and `programId` fields.
  */
-export function saveResumeDraft(
-  draftInput: Omit<ResumeDraftRecord, "id" | "savedAt"> & { id?: string }
-): ResumeDraftRecord {
+export function createDraftId(): string {
+  return `resume-${generateId()}`;
+}
+
+/**
+ * Writes a draft to localStorage only (synchronous, no network).
+ * Returns the saved record.
+ */
+export function saveResumeDraftLocal(draftInput: DraftInput): ResumeDraftRecord {
   if (typeof window === "undefined") {
     throw new Error("Cannot save resume draft outside of browser environment");
   }
 
   const drafts = getAllResumeDrafts();
-  const now = new Date().toISOString();
-
-  // If ID not provided, generate a stable slug-based or timestamped ID
-  const id =
-    draftInput.id ||
-    `resume-${(draftInput.studentName || "student")
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, "-")}-${Date.now()}`;
-
   const record: ResumeDraftRecord = {
     ...draftInput,
-    id,
-    savedAt: now,
+    id: draftInput.id || createDraftId(),
+    savedAt: new Date().toISOString(),
   };
 
-  // Replace existing if id matches, otherwise insert at top
-  const existingIndex = drafts.findIndex((d) => d.id === id);
-  let updatedDrafts: ResumeDraftRecord[];
-
-  if (existingIndex >= 0) {
-    updatedDrafts = [...drafts];
-    updatedDrafts[existingIndex] = record;
-  } else {
-    updatedDrafts = [record, ...drafts];
-  }
+  const existingIndex = drafts.findIndex((d) => d.id === record.id);
+  const updatedDrafts =
+    existingIndex >= 0
+      ? drafts.map((d, i) => (i === existingIndex ? record : d))
+      : [record, ...drafts];
 
   try {
-    window.localStorage.setItem(
-      RESUME_DRAFTS_STORAGE_KEY,
-      JSON.stringify(updatedDrafts)
-    );
-
-    // Fire-and-forget background sync to MongoDB Atlas
-    fetch("/api/resume/drafts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(record),
-    }).catch((err) => {
-      console.warn("[resumeDraftStorage] Background MongoDB sync failed:", err);
-    });
+    window.localStorage.setItem(RESUME_DRAFTS_STORAGE_KEY, JSON.stringify(updatedDrafts));
   } catch (err) {
     console.error("[resumeDraftStorage] Error saving draft to localStorage:", err);
     throw err;
   }
-
   return record;
+}
+
+export type DraftServerStatus = "saved" | "failed";
+
+export interface VerifiedDraftSave {
+  record: ResumeDraftRecord;
+  /** "saved" only when the server confirmed persistence. Local success alone is "failed". */
+  serverStatus: DraftServerStatus;
+  error?: string;
+}
+
+/** POSTs a draft and resolves only on a confirmed server write. */
+export async function syncDraftToServer(
+  record: ResumeDraftRecord,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetchImpl("/api/resume/drafts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(record),
+    });
+    const json = (await res.json().catch(() => null)) as { success?: boolean } | null;
+    if (!res.ok || !json?.success) {
+      return { ok: false, error: res.status === 401 || res.status === 403 ? "Not authorised to save this draft." : "The server could not save the draft." };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Network error — the draft was kept locally only." };
+  }
+}
+
+/**
+ * Saves locally and waits for the server. Callers must only show "Saved" when
+ * `serverStatus === "saved"`; otherwise surface the failure and offer a retry.
+ */
+export async function saveResumeDraftVerified(
+  draftInput: DraftInput,
+  fetchImpl: typeof fetch = fetch
+): Promise<VerifiedDraftSave> {
+  const record = saveResumeDraftLocal(draftInput);
+  const result = await syncDraftToServer(record, fetchImpl);
+  return result.ok
+    ? { record, serverStatus: "saved" }
+    : { record, serverStatus: "failed", error: result.error };
+}
+
+/**
+ * Legacy API: local save plus fire-and-forget server sync. Does NOT guarantee server
+ * persistence — prefer saveResumeDraftVerified.
+ */
+export function saveResumeDraft(draftInput: DraftInput): ResumeDraftRecord {
+  const record = saveResumeDraftLocal(draftInput);
+  void syncDraftToServer(record).then((r) => {
+    if (!r.ok) console.warn("[resumeDraftStorage] Background MongoDB sync failed.");
+  });
+  return record;
+}
+
+/**
+ * Local drafts scoped to one student (and optionally one application).
+ * Matching is by stable ids only — never by name.
+ */
+export function findLocalDraftsForStudent(studentId: string, programId?: string | null): ResumeDraftRecord[] {
+  if (!studentId) return [];
+  return getAllResumeDrafts().filter(
+    (d) => d.studentId === studentId && (!programId || !d.programId || d.programId === programId)
+  );
 }
 
 /**

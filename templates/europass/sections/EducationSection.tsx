@@ -57,6 +57,24 @@ function updatePartInDescription(
   return prepend ? `${formatted} | ${clean}` : `${clean} | ${formatted}`;
 }
 
+/** Additional structured education facts (specialisation, thesis, credits, ...). Read-only line. */
+function buildExtraEducationParts(entry: EducationEntry): string[] {
+  const parts: string[] = [];
+  const add = (label: string, value?: string) => {
+    const v = value?.trim();
+    if (v) parts.push(`${label}: ${v}`);
+  };
+  add("Specialisation", entry.specialisation);
+  add("Level", entry.educationLevel);
+  add("Main subjects", entry.mainSubjects);
+  add("Thesis", entry.thesisTitle);
+  if (entry.cgpa?.trim()) parts.push(`CGPA: ${entry.cgpa.trim()}${entry.cgpaScale?.trim() ? ` / ${entry.cgpaScale.trim()}` : ""}`);
+  add("Percentage", entry.percentage);
+  add("EQF level", entry.eqfLevel);
+  if (entry.credits?.trim()) parts.push(`Credits: ${entry.credits.trim()}${entry.creditType?.trim() ? ` ${entry.creditType.trim()}` : ""}`);
+  return parts;
+}
+
 interface EducationDetailsLineProps {
   entry: EducationEntry;
   isInteractive?: boolean;
@@ -403,6 +421,7 @@ export const EducationSection = memo(function EducationSection({
                   <EditableDateRange
                     startDate={entry.startDate}
                     endDate={entry.endDate}
+                    ongoing={Boolean(entry.currentlyStudying)}
                     onUpdate={(patch) => onUpdate?.(entry.id, patch)}
                     isInteractive={isInteractive}
                     className={styles.datesBadge}
@@ -416,6 +435,24 @@ export const EducationSection = memo(function EducationSection({
               isInteractive={isInteractive}
               onUpdate={onUpdate}
             />
+            {(() => {
+              const extra = buildExtraEducationParts(entry);
+              const link = entry.supportingLink?.trim();
+              if (extra.length === 0 && !link) return null;
+              return (
+                <div className={styles.educationDetails}>
+                  {extra.join(" | ")}
+                  {link && (
+                    <>
+                      {extra.length > 0 && <span className={styles.pipeDivider}> | </span>}
+                      <a href={link} data-pdf-link={link} className={styles.blueLink}>
+                        {link}
+                      </a>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         );
       })}

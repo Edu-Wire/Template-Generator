@@ -6052,7 +6052,7 @@ export function DocumentStudioDashboard() {
           { heading: "HOBBIES AND INTERESTS", content: "" },
           {
             heading: "DECLARATION",
-            content: "I hereby declare that the above furnished details are true to the best of my knowledge and belief.",
+            content: "",
           },
         ];
 
@@ -6388,7 +6388,7 @@ export function DocumentStudioDashboard() {
           </div>
 
           {/* Cards Row: Blank Document + The 4 Core Templates + Import Existing CV */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3.5 sm:gap-4.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-7 gap-3.5 sm:gap-4.5">
             {/* ── Card 1: Blank Document ── */}
             <div className="flex flex-col h-full justify-between">
               <button
@@ -6454,6 +6454,36 @@ export function DocumentStudioDashboard() {
                   Academic CV / Resume
                 </span>
                 <span className="text-[11px] text-slate-500 block truncate mt-0.5">Europass Format</span>
+              </div>
+            </div>
+
+            {/* ── Card 4b: Simple CV (plain one-column layout, opens the CV builder) ── */}
+            <div className="flex flex-col h-full justify-between">
+              <Link
+                id="home-simple-cv-card"
+                href={`/resume-builder?template=simple${lockedStudentId ? `&studentId=${encodeURIComponent(lockedStudentId)}` : ""}`}
+                className="w-full bg-white border border-slate-200/90 rounded-xl p-2.5 hover:border-indigo-500 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between cursor-pointer overflow-hidden group text-left shadow-2xs"
+                title="Create a plain one-column CV (no Europass layout)"
+              >
+                <div className="w-full aspect-[1/1.3] rounded-md border border-slate-200 bg-white p-2.5 flex flex-col gap-1.5" aria-hidden="true">
+                  <div className="h-2 w-2/3 rounded-sm bg-slate-800" />
+                  <div className="h-1 w-5/6 rounded-sm bg-slate-300" />
+                  <div className="h-px w-full bg-slate-700 mt-0.5" />
+                  <div className="h-1 w-1/3 rounded-sm bg-slate-600 mt-1" />
+                  <div className="h-1 w-full rounded-sm bg-slate-200" />
+                  <div className="h-1 w-11/12 rounded-sm bg-slate-200" />
+                  <div className="h-1 w-1/3 rounded-sm bg-slate-600 mt-1" />
+                  <div className="h-1 w-full rounded-sm bg-slate-200" />
+                  <div className="h-1 w-3/4 rounded-sm bg-slate-200" />
+                  <div className="h-1 w-1/3 rounded-sm bg-slate-600 mt-1" />
+                  <div className="h-1 w-5/6 rounded-sm bg-slate-200" />
+                </div>
+              </Link>
+              <div className="pt-2 px-0.5">
+                <span className="text-xs sm:text-[13px] font-semibold text-slate-900 block truncate leading-tight">
+                  Simple CV
+                </span>
+                <span className="text-[11px] text-slate-500 block truncate mt-0.5">Plain one-column</span>
               </div>
             </div>
 

@@ -33,6 +33,8 @@ export function CertificationsForm() {
           <EntryCardHeader
             index={idx}
             onRemove={() => removeCertification(entry.id)}
+            listKey="certifications"
+            entryId={entry.id}
           />
 
           <div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { LanguageExamsEditor } from "./LanguageExamsEditor";
 import { useDocumentState } from "../hooks/useDocumentState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
@@ -114,6 +115,7 @@ export function EnglishCertificateForm() {
           />
         </div>
       </div>
+      <LanguageExamsEditor />
     </div>
   );
 }

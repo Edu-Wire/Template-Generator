@@ -9,17 +9,19 @@
 import type {
   DocumentData,
   EducationEntry,
-  InternshipEntry,
+  WorkExperienceEntry,
   Achievement,
   SkillEntry,
   HobbyEntry,
   Certification,
   LanguageEntry,
+  LanguageExam,
 } from "@/types";
 import type { ApplicationTarget, DestinationCountry } from "@/features/document-generator/guidance/types";
 import type { NormalizedStudentProfile, NormalizedQualification, NormalizedWorkExperience } from "@/types/normalizedStudent";
 import { getInstitutionWebsite } from "@/features/document-generator/utils/institutionWebsites";
 import { sortEducationEntries } from "@/features/document-generator/utils/educationSequence";
+import { dedupeEducationEntries } from "@/features/document-generator/utils/educationDedupe";
 import { synthesizeEuropassAboutMe } from "./synthesizeEuropassAboutMe";
 import { parseDescriptionToBullets, stripLeadingMarkers } from "@/templates/europass/utils/descriptionParser";
 
@@ -191,9 +193,10 @@ function mapEduEntry(q: NormalizedQualification, index: number): EducationEntry 
   };
 }
 
-function mapWorkEntry(w: NormalizedWorkExperience, index: number): InternshipEntry {
+function mapWorkEntry(w: NormalizedWorkExperience, index: number): WorkExperienceEntry {
   return {
     id: w.id || `work-${index}`,
+    currentlyWorking: w.currentlyWorking || undefined,
     role: w.position,
     company: w.organisation ? w.organisation.replace(/genuishub/i, "Geniushub").trim() : "",
     location: w.location,
@@ -211,10 +214,13 @@ export interface ResumeProjectionResult {
 export function mapNormalizedToResume(profile: NormalizedStudentProfile): ResumeProjectionResult {
   const p = profile.personal;
 
+  // Poorer duplicate copies of the same CRM school record are hidden; nothing else is dropped.
   const education: EducationEntry[] = sortEducationEntries(
-    (profile.academics?.qualifications ?? []).map((q, i) => mapEduEntry(q, i))
+    dedupeEducationEntries((profile.academics?.qualifications ?? []).map((q, i) => mapEduEntry(q, i)))
   );
-  const internships: InternshipEntry[] = (profile.workExperience ?? []).map((w, i) => mapWorkEntry(w, i));
+  // CRM "work experience" is professional employment — never an internship. Internships have
+  // no CRM source and stay empty until the counsellor adds them.
+  const employment: WorkExperienceEntry[] = (profile.workExperience ?? []).map((w, i) => mapWorkEntry(w, i));
   const achievements: Achievement[] = (profile.academics?.achievements ?? []).map((a, i) => ({
     id: a.id || `ach-${i}`,
     title: a.title,
@@ -237,6 +243,19 @@ export function mapNormalizedToResume(profile: NormalizedStudentProfile): Resume
       }
     : undefined;
 
+  // Further language tests -> structured language examinations (no CEFR derived from scores)
+  const languageExams: LanguageExam[] = (profile.tests?.otherLanguageTests ?? []).map((t, i) => ({
+    id: `exam-${i}`,
+    examName: t.type,
+    overallScore: t.overallScore,
+    examDate: t.testDate,
+    listening: t.subscores?.listening,
+    reading: t.subscores?.reading,
+    writing: t.subscores?.writing,
+    speaking: t.subscores?.speaking,
+    certificateReference: t.trfNumber,
+  }));
+
   const activeProg = profile.applications?.activeProgram;
   const matchedCountry = KNOWN_DESTINATIONS.find(
     (c) => c.toLowerCase() === (activeProg?.country || "").toLowerCase()
@@ -251,19 +270,6 @@ export function mapNormalizedToResume(profile: NormalizedStudentProfile): Resume
         universityName: activeProg.university || undefined,
       }
     : {};
-
-  /** IELTS band → CEFR (IELTS published alignment). Empty when there is no usable score. */
-  function ieltsToCefr(scoreVal?: string | number): string {
-    if (scoreVal === undefined || scoreVal === null || scoreVal === "") return "";
-    const num = parseFloat(String(scoreVal).replace(/[^0-9.]/g, ""));
-    if (isNaN(num)) return "";
-    if (num >= 8.5) return "C2";
-    if (num >= 7.0) return "C1";
-    if (num >= 5.5) return "B2";
-    if (num >= 4.0) return "B1";
-    if (num >= 3.0) return "A2";
-    return "A1";
-  }
 
   // Mother tongue & languages
   const motherTongue =
@@ -285,24 +291,9 @@ export function mapNormalizedToResume(profile: NormalizedStudentProfile): Resume
         spokenProduction: l.spokenProduction || "",
         spokenInteraction: l.spokenInteraction || "",
       }));
-  } else if (eng && (eng.overallScore || eng.subscores)) {
-    // Derived only from an actual English test. IELTS has a single speaking band, so both
-    // spoken production and interaction take that band's CEFR level.
-    const speaking = ieltsToCefr(eng.subscores?.speaking);
-    languages = [
-      {
-        id: "lang-eng",
-        language: "English",
-        level: ieltsToCefr(eng.overallScore),
-        listening: ieltsToCefr(eng.subscores?.listening),
-        reading: ieltsToCefr(eng.subscores?.reading),
-        writing: ieltsToCefr(eng.subscores?.writing),
-        spokenProduction: speaking,
-        spokenInteraction: speaking,
-      },
-    ];
   } else {
-    // No language data in the CRM: list nothing rather than assume English proficiency.
+    // No language data in the CRM: list nothing. CEFR levels and mother tongue are never
+    // inferred from exam scores, nationality or location — exam results live in englishCertificate.
     languages = [];
   }
 
@@ -355,10 +346,24 @@ export function mapNormalizedToResume(profile: NormalizedStudentProfile): Resume
       address: p.address,
       photoUrl: p.photoUrl,
       portfolioUrl: p.portfolioUrl,
+      // Structured fields (all optional; CRM values only — nothing is invented)
+      firstName: p.firstName || undefined,
+      lastName: p.lastName || undefined,
+      cityOfBirth: p.cityOfBirth,
+      countryOfBirth: p.countryOfBirth,
+      extraNationalities: p.extraNationalities,
+      additionalEmails: p.alternateEmail && p.alternateEmail !== p.email ? [p.alternateEmail] : undefined,
+      addressLine1: p.addressLine1,
+      addressLine2: p.addressLine2,
+      city: p.city,
+      state: p.state,
+      postalCode: p.pincode,
+      country: p.country,
     },
+    languageExams: languageExams.length > 0 ? languageExams : undefined,
     aboutMe,
     education: education.length > 0 ? education : undefined,
-    internships: internships.length > 0 ? internships : undefined,
+    employment: employment.length > 0 ? employment : undefined,
     achievements: achievements.length > 0 ? achievements : undefined,
     englishCertificate,
     motherTongue: motherTongue || "",
@@ -367,6 +372,11 @@ export function mapNormalizedToResume(profile: NormalizedStudentProfile): Resume
     hobbies: hobbies.length > 0 ? hobbies : undefined,
     certifications: certifications.length > 0 ? certifications : undefined,
     declaration,
+    meta: {
+      schemaVersion: 2,
+      studentId: profile.meta?.studentId || undefined,
+      applicationId: activeProg?.id || undefined,
+    },
   };
 
   return { student, target };

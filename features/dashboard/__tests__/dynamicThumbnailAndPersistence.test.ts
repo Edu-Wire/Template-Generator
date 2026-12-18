@@ -129,21 +129,15 @@ describe("Dynamic Student Document Thumbnails & Studio Persistence", () => {
     assert.ok(certSection.content.includes("23/08/2026") || certSection.content.includes("2026-08-23"), "Must contain Issue Date");
   });
 
-  it("CEFR language skills levels accurately map from IELTS subscores (9.0 -> C2, 6.5 -> B2)", () => {
+  it("does not invent CEFR language levels from IELTS subscores", () => {
     const sampleStudentBSnapshot = getSampleRohanIyerSnapshot();
     const rohanDoc = hydrateDocumentFromSnapshot("CV", sampleStudentBSnapshot, "sample-rohan-iyer");
 
     const langSection = rohanDoc.sections.find((s) => s.heading === "LANGUAGE SKILLS");
-    assert.ok(langSection, "Must include LANGUAGE SKILLS section");
-    // Listening 9.0 -> C2
-    assert.ok(langSection.content.includes("Listening C2"), "Listening 9.0 must map to CEFR C2");
-    // Reading 7.5 -> C1
-    assert.ok(langSection.content.includes("Reading C1"), "Reading 7.5 must map to CEFR C1");
-    // Writing 6.5 -> B2
-    assert.ok(langSection.content.includes("Writing B2"), "Writing 6.5 must map to CEFR B2");
-    // Speaking 7.0 -> C1 (IELTS has one speaking band, so production and interaction match)
-    assert.ok(langSection.content.includes("Spoken Production C1"), "Speaking 7.0 must map to Spoken Production C1");
-    assert.ok(langSection.content.includes("Spoken Interaction C1"), "Speaking 7.0 must map to Spoken Interaction C1");
+    const content = langSection?.content ?? "";
+    for (const level of ["Listening C2", "Reading C1", "Writing B2", "Spoken Production C1", "Spoken Interaction C1"]) {
+      assert.ok(!content.includes(level), `must not derive "${level}" from exam scores`);
+    }
   });
 });
 
