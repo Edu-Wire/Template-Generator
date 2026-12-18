@@ -19,6 +19,7 @@ import {
   getEuropassData,
 } from "../utils/documentHydrator";
 import type { CrmSnapshot } from "@/types/crmSnapshot";
+import type { DestinationCountry } from "@/features/document-generator/guidance/types";
 import type { Editor } from "@tiptap/react";
 import { syncFinalizedPdf } from "@/lib/export/syncFinalizedPdf";
 import { TiptapEditor, type FormattingState } from "./TiptapEditor";
@@ -2234,7 +2235,7 @@ export function DocumentStudioDashboard() {
     // In CV / Europass mode:
     const activeEl = (document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement)
       ? document.activeElement
-      : (typeof window !== "undefined" && (window as any).__lastActiveEditable?.isConnected ? (window as any).__lastActiveEditable : null);
+      : (typeof window !== "undefined" && (window as unknown as { __lastActiveEditable?: HTMLTextAreaElement | HTMLInputElement }).__lastActiveEditable?.isConnected ? (window as unknown as { __lastActiveEditable?: HTMLTextAreaElement | HTMLInputElement }).__lastActiveEditable : null);
 
     if (activeEl instanceof HTMLTextAreaElement || activeEl instanceof HTMLInputElement) {
       const start = activeEl.selectionStart ?? 0;
@@ -2317,7 +2318,7 @@ export function DocumentStudioDashboard() {
 
     const activeEl = (document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement)
       ? document.activeElement
-      : (typeof window !== "undefined" && (window as any).__lastActiveEditable?.isConnected ? (window as any).__lastActiveEditable : null);
+      : (typeof window !== "undefined" && (window as unknown as { __lastActiveEditable?: HTMLTextAreaElement | HTMLInputElement }).__lastActiveEditable?.isConnected ? (window as unknown as { __lastActiveEditable?: HTMLTextAreaElement | HTMLInputElement }).__lastActiveEditable : null);
 
     if (activeEl instanceof HTMLTextAreaElement || activeEl instanceof HTMLInputElement) {
       const start = activeEl.selectionStart ?? 0;
@@ -4501,7 +4502,7 @@ export function DocumentStudioDashboard() {
             cleanAnswer.match(/\((20\d\d)\)/);
 
           let provider = issuedByMatch ? issuedByMatch[1].trim() : undefined;
-          let completionDate = yearMatch ? yearMatch[1].trim() : undefined;
+          const completionDate = yearMatch ? yearMatch[1].trim() : undefined;
 
           // Strip explicit labels to extract certification title
           let cleanLine = cleanAnswer;
@@ -5746,9 +5747,14 @@ export function DocumentStudioDashboard() {
   // open document and upload it to the generator, so the user never has to export manually.
   // Replaces itself every render so it always sees the latest editor state.
   const crmPdfRequestRef = useRef<
-    (requestId: string, documentId: string | undefined, reply: (status: "finalized" | "failed", message: string) => void) => Promise<void>
+    (
+      requestId: string,
+      documentId: string | undefined,
+      reply: (status: "finalized" | "failed", message: string, extra?: { pdfBase64?: string; fileName?: string }) => void,
+      returnPdf?: boolean
+    ) => Promise<void>
   >(async () => {});
-  crmPdfRequestRef.current = async (_requestId, documentId, reply) => {
+  useEffect(() => { crmPdfRequestRef.current = async (_requestId, documentId, reply, returnPdf) => {
     const link = crmLinkRef.current;
     if (!link || link.localId !== (editableDocContent?.id || null)) {
       reply("failed", "This editor isn't linked to the CRM document. Close this tab and click Generate again.");
@@ -5770,14 +5776,18 @@ export function DocumentStudioDashboard() {
         return;
       }
       const outcome = await syncFinalizedPdf(link.docId, built.pdfBase64, built.fileName);
-      reply(outcome.status === "finalized" ? "finalized" : "failed", outcome.message);
+      reply(
+        outcome.status === "finalized" ? "finalized" : "failed",
+        outcome.message,
+        returnPdf ? { pdfBase64: built.pdfBase64, fileName: built.fileName } : undefined
+      );
     } catch (err) {
       console.error("[CRM PDF request] failed:", err);
       reply("failed", "Couldn't create the PDF from the editor. Try Export → PDF, then Save to CRM.");
     } finally {
       setIsExportingPdf(false);
     }
-  };
+  }; });
 
   useEffect(() => {
     const allowed = new Set(
@@ -5792,14 +5802,14 @@ export function DocumentStudioDashboard() {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window.parent || window.parent === window) return;
       if (!allowed.has(event.origin) && !isLocalDev(event.origin)) return;
-      const data = event.data as { type?: string; requestId?: unknown; documentId?: unknown } | null;
+      const data = event.data as { type?: string; requestId?: unknown; documentId?: unknown; returnPdf?: unknown } | null;
       if (!data || data.type !== "CRM_REQUEST_PDF" || typeof data.requestId !== "string") return;
       const requestId = data.requestId;
       // Immediate acknowledgement so the CRM can tell "editor is working on it" from "old editor build".
       window.parent.postMessage({ type: "CRM_PDF_ACK", requestId }, event.origin);
-      const reply = (status: "finalized" | "failed", message: string) =>
-        window.parent.postMessage({ type: "CRM_PDF_RESULT", requestId, status, message }, event.origin);
-      void crmPdfRequestRef.current(requestId, typeof data.documentId === "string" ? data.documentId : undefined, reply);
+      const reply = (status: "finalized" | "failed", message: string, extra?: { pdfBase64?: string; fileName?: string }) =>
+        window.parent.postMessage({ type: "CRM_PDF_RESULT", requestId, status, message, ...extra }, event.origin);
+      void crmPdfRequestRef.current(requestId, typeof data.documentId === "string" ? data.documentId : undefined, reply, data.returnPdf === true);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -7183,7 +7193,7 @@ export function DocumentStudioDashboard() {
         applicationTarget={{
           universityName: editableDocContent?.targetUniversity,
           intendedCourse: editableDocContent?.targetCourse,
-          destinationCountry: editableDocContent?.targetCountry as any,
+          destinationCountry: editableDocContent?.targetCountry as DestinationCountry | undefined,
         }}
       />
 
@@ -8228,7 +8238,7 @@ export function DocumentStudioDashboard() {
                               } else {
                                 const activeEl = (document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement)
                                   ? document.activeElement
-                                  : (typeof window !== "undefined" && (window as any).__lastActiveEditable?.isConnected ? (window as any).__lastActiveEditable : null);
+                                  : (typeof window !== "undefined" && (window as unknown as { __lastActiveEditable?: HTMLTextAreaElement | HTMLInputElement }).__lastActiveEditable?.isConnected ? (window as unknown as { __lastActiveEditable?: HTMLTextAreaElement | HTMLInputElement }).__lastActiveEditable : null);
                                 if (activeEl && activeEl.selectionStart !== activeEl.selectionEnd) {
                                   const start = activeEl.selectionStart ?? 0;
                                   const end = activeEl.selectionEnd ?? 0;
@@ -8319,7 +8329,7 @@ export function DocumentStudioDashboard() {
                         } else {
                           const activeEl = (document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement)
                             ? document.activeElement
-                            : (typeof window !== "undefined" && (window as any).__lastActiveEditable?.isConnected ? (window as any).__lastActiveEditable : null);
+                            : (typeof window !== "undefined" && (window as unknown as { __lastActiveEditable?: HTMLTextAreaElement | HTMLInputElement }).__lastActiveEditable?.isConnected ? (window as unknown as { __lastActiveEditable?: HTMLTextAreaElement | HTMLInputElement }).__lastActiveEditable : null);
                           if (activeEl) {
                             activeEl.style.textAlign = "left";
                           }
@@ -8346,7 +8356,7 @@ export function DocumentStudioDashboard() {
                         } else {
                           const activeEl = (document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement)
                             ? document.activeElement
-                            : (typeof window !== "undefined" && (window as any).__lastActiveEditable?.isConnected ? (window as any).__lastActiveEditable : null);
+                            : (typeof window !== "undefined" && (window as unknown as { __lastActiveEditable?: HTMLTextAreaElement | HTMLInputElement }).__lastActiveEditable?.isConnected ? (window as unknown as { __lastActiveEditable?: HTMLTextAreaElement | HTMLInputElement }).__lastActiveEditable : null);
                           if (activeEl) {
                             activeEl.style.textAlign = "center";
                           }
@@ -8373,7 +8383,7 @@ export function DocumentStudioDashboard() {
                         } else {
                           const activeEl = (document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement)
                             ? document.activeElement
-                            : (typeof window !== "undefined" && (window as any).__lastActiveEditable?.isConnected ? (window as any).__lastActiveEditable : null);
+                            : (typeof window !== "undefined" && (window as unknown as { __lastActiveEditable?: HTMLTextAreaElement | HTMLInputElement }).__lastActiveEditable?.isConnected ? (window as unknown as { __lastActiveEditable?: HTMLTextAreaElement | HTMLInputElement }).__lastActiveEditable : null);
                           if (activeEl) {
                             activeEl.style.textAlign = "right";
                           }
@@ -8732,6 +8742,7 @@ export function DocumentStudioDashboard() {
                       !REPLACE_ONLY_SECTIONS.includes(sectionId) &&
                       Boolean(existingSec?.content?.trim())
                     }
+                    // eslint-disable-next-line react-hooks/refs
                     onSave={(t, c, pos) => handleSectionEditorSave(sectionId, mode, t, c, pos)}
                     onClose={() => setSectionEditor(null)}
                   />
@@ -8751,6 +8762,7 @@ export function DocumentStudioDashboard() {
                   <DocumentContext.Provider
                     value={{
                       data: activeCvForRearrange,
+                      // eslint-disable-next-line react-hooks/refs
                       dispatch: handleEuropassDispatch,
                     }}
                   >
