@@ -26,7 +26,7 @@ import {
 import { parseLanguageSectionContent } from "@/features/dashboard/utils/languageSectionContent";
 import type { ExportSection } from "./coverLetterLayout";
 import type { DocumentData, PersonalDetails } from "@/types/document";
-import { syncCvDataToSections } from "@/features/dashboard/utils/documentStudioSync";
+import { buildFlatSectionsFromCv } from "@/features/dashboard/utils/documentStudioSync";
 
 export const EUROPASS_BLUE = "0C56A5";
 const CARD_BG = "F3F6FA";
@@ -284,7 +284,8 @@ export function getEuropassLogoBuffer(): Buffer | null {
 export async function buildEuropassHeaderTable(
   studentName: string,
   personal?: PersonalDetails,
-  font = "Arial"
+  font = "Arial",
+  schemaVersion?: number
 ): Promise<Table> {
   const photoBuffer = await resolveImageBuffer(personal?.photoUrl);
   const logoBuffer = getEuropassLogoBuffer();
@@ -319,7 +320,7 @@ export async function buildEuropassHeaderTable(
   const identityParas: Paragraph[] = [];
 
   // Full Name
-  const rawName = personal?.fullName || studentName || "Candidate";
+  const rawName = personal?.fullName || studentName || "";
   identityParas.push(
     new Paragraph({
       spacing: { after: 60 },
@@ -337,16 +338,24 @@ export async function buildEuropassHeaderTable(
 
   // Line 1: Passport, Nationality, Date of birth
   const line1Runs: TextRun[] = [];
-  if (personal?.passportNumber) {
+  // schemaVersion >= 2 documents print the passport number only on explicit opt-in.
+  const includePassport =
+    Boolean(personal?.passportNumber) &&
+    ((schemaVersion ?? 1) < 2 || personal?.includeIdentityDocumentInExport === true);
+  if (includePassport && personal?.passportNumber) {
     line1Runs.push(
       new TextRun({ text: "Passport: ", bold: true, font, size: 16, color: TEXT_MUTED }),
       new TextRun({ text: `${personal.passportNumber}   `, font, size: 16, color: TEXT_DARK })
     );
   }
-  if (personal?.nationality) {
+  const allNationalities = [personal?.nationality, ...(personal?.extraNationalities ?? [])]
+    .map((v) => v?.trim())
+    .filter(Boolean)
+    .join(", ");
+  if (allNationalities) {
     line1Runs.push(
       new TextRun({ text: "Nationality: ", bold: true, font, size: 16, color: TEXT_MUTED }),
-      new TextRun({ text: `${personal.nationality}   `, font, size: 16, color: TEXT_DARK })
+      new TextRun({ text: `${allNationalities}   `, font, size: 16, color: TEXT_DARK })
     );
   }
   if (personal?.dateOfBirth) {
@@ -389,17 +398,23 @@ export async function buildEuropassHeaderTable(
 
   // Line 3: Phone number, Email address
   const line3Runs: TextRun[] = [];
-  if (personal?.phone) {
+  const allPhones = [personal?.phone, ...(personal?.additionalPhones ?? [])]
+    .map((v) => v?.trim())
+    .filter((v): v is string => Boolean(v));
+  if (allPhones.length > 0) {
     line3Runs.push(
       new TextRun({ text: "Phone number: ", bold: true, font, size: 16, color: TEXT_MUTED }),
-      new TextRun({ text: `${formatPhone(personal.phone)}   `, font, size: 16, color: TEXT_DARK })
+      new TextRun({ text: `${allPhones.map(formatPhone).join(" · ")}   `, font, size: 16, color: TEXT_DARK })
     );
   }
-  if (personal?.email) {
+  const allEmails = [personal?.email, ...(personal?.additionalEmails ?? [])]
+    .map((v) => v?.trim())
+    .filter((v): v is string => Boolean(v));
+  if (allEmails.length > 0) {
     line3Runs.push(
       new TextRun({ text: "Email address: ", bold: true, font, size: 16, color: TEXT_MUTED }),
       new TextRun({
-        text: personal.email,
+        text: allEmails.join(", "),
         font,
         size: 16,
         color: EUROPASS_BLUE,
@@ -537,7 +552,7 @@ export async function buildEuropassDocxElements(
   const out: (Paragraph | Table)[] = [];
 
   // 1. Shaded Europass Header Table (Card banner)
-  const headerTable = await buildEuropassHeaderTable(studentName, cvData?.personal, font);
+  const headerTable = await buildEuropassHeaderTable(studentName, cvData?.personal, font, cvData?.meta?.schemaVersion);
   out.push(headerTable);
 
   // Spacer between header card and first section
@@ -549,15 +564,7 @@ export async function buildEuropassDocxElements(
     (!activeSections || activeSections.length === 0 || activeSections.every((s) => !s.content.trim())) &&
     cvData
   ) {
-    const baseSections: { heading: string; content: string }[] = [
-      { heading: "ABOUT ME", content: "" },
-      { heading: "EDUCATION AND TRAINING", content: "" },
-      { heading: "WORK EXPERIENCE / INTERNSHIPS", content: "" },
-      { heading: "LANGUAGE SKILLS", content: "" },
-      { heading: "DIGITAL SKILLS", content: "" },
-      { heading: "HOBBIES AND INTERESTS", content: "" },
-    ];
-    activeSections = syncCvDataToSections(cvData, baseSections).map((s) => ({
+    activeSections = buildFlatSectionsFromCv(cvData).map((s) => ({
       title: s.heading,
       content: s.content,
     }));

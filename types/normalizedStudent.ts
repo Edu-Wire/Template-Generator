@@ -148,6 +148,13 @@ export interface NormalizedStudentProfile {
     passportIssueDate?: string;
     passportExpiryDate?: string;
     placeOfBirth?: string;
+    cityOfBirth?: string;
+    countryOfBirth?: string;
+    addressLine1?: string;
+    addressLine2?: string;
+    /** Nationalities beyond the primary one (CRM dual/extra citizenship). */
+    extraNationalities?: string[];
+    alternateEmail?: string;
     photoUrl?: string;
     portfolioUrl?: string;
   };
@@ -173,6 +180,8 @@ export interface NormalizedStudentProfile {
   /** Standardized tests */
   tests: {
     english?: NormalizedEnglishTest;
+    /** Further language tests recorded in the CRM (e.g. TOEFL alongside IELTS). */
+    otherLanguageTests?: NormalizedEnglishTest[];
   };
 
   /** Program applications preserved in full */

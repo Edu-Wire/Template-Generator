@@ -32,6 +32,8 @@ export function AchievementsForm() {
           <EntryCardHeader
             index={idx}
             onRemove={() => removeAchievement(entry.id)}
+            listKey="achievements"
+            entryId={entry.id}
           />
 
           <div>

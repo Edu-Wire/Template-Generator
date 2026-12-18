@@ -107,6 +107,7 @@ function arePagesEqual(
 const PENDING_SECTION_TITLES: Record<string, string> = {
   aboutMe: "ABOUT ME",
   education: "EDUCATION AND TRAINING",
+  employment: "WORK EXPERIENCE",
   internships: "WORK EXPERIENCE / INTERNSHIPS",
   academicProjects: "ACADEMIC PROJECTS",
   achievements: "ACHIEVEMENTS & AWARDS",
@@ -128,6 +129,7 @@ export const EUROPASS_DEFAULT_SECTION_ORDER: string[] = [
   "languages",
   "englishCertificate",
   "hobbies",
+  "employment",
   "internships",
   "academicProjects",
   "achievements",
@@ -168,6 +170,9 @@ export function EuropassTemplate({
     addEducation,
     updateEducation,
     removeEducation,
+    addEmployment,
+    updateEmployment,
+    removeEmployment,
     addInternship,
     updateInternship,
     removeInternship,
@@ -212,10 +217,18 @@ export function EuropassTemplate({
       ),
     [data.education]
   );
+  const employmentEntries = useMemo(
+    () => (data.employment ?? []).filter((e) => e.role || e.company),
+    [data.employment]
+  );
   const internshipEntries = useMemo(
     () => (data.internships ?? []).filter((e) => e.role || e.company),
     [data.internships]
   );
+  // Legacy documents (no schemaVersion) keep the combined heading; schemaVersion >= 2 documents
+  // keep employment and internships as separate sections.
+  const internshipsHeading =
+    (data.meta?.schemaVersion ?? 1) >= 2 ? "INTERNSHIPS AND TRAINING" : "WORK EXPERIENCE / INTERNSHIPS";
   const projectEntries = useMemo(
     () => (data.academicProjects ?? []).filter((e) => e.title || e.description),
     [data.academicProjects]
@@ -337,7 +350,7 @@ export function EuropassTemplate({
   const recommendations = useMemo(() => data.recommendations ?? [], [data.recommendations]);
   const declaration = data.declaration ?? "";
   const englishCertificate = useMemo(() => data.englishCertificate ?? null, [data.englishCertificate]);
-  const hasEnglishCert = useMemo(
+  const hasPrimaryCert = useMemo(
     () =>
       Boolean(
         englishCertificate &&
@@ -352,6 +365,28 @@ export function EuropassTemplate({
       ),
     [englishCertificate]
   );
+  // Additional language examinations (TOEFL, PTE, ...) render beside the primary certificate.
+  const languageExamCerts = useMemo(
+    () =>
+      (data.languageExams ?? [])
+        .filter((e) => e.examName || e.overallScore || e.listening || e.reading || e.writing || e.speaking || e.certificateReference)
+        .map((e) => ({
+          id: e.id,
+          cert: {
+            examName: e.examName,
+            score: e.overallScore,
+            dateTaken: e.examDate,
+            issuingBody: e.issuingOrganisation,
+            listening: e.listening,
+            reading: e.reading,
+            writing: e.writing,
+            speaking: e.speaking,
+            trfNumber: e.certificateReference,
+          } as import("@/types").EnglishCertificate,
+        })),
+    [data.languageExams]
+  );
+  const hasEnglishCert = hasPrimaryCert || languageExamCerts.length > 0;
 
   // Newly created sections that are still empty: shown as a placeholder on the
   // interactive canvas only (never in exports) so the section is visible immediately.
@@ -360,6 +395,7 @@ export function EuropassTemplate({
     const hasContent: Record<string, boolean> = {
       aboutMe: aboutMe.trim().length > 0,
       education: educationEntries.length > 0,
+      employment: employmentEntries.length > 0,
       internships: internshipEntries.length > 0,
       academicProjects: projectEntries.length > 0,
       achievements: achievementEntries.length > 0,
@@ -386,6 +422,7 @@ export function EuropassTemplate({
     data.customSections,
     aboutMe,
     educationEntries.length,
+    employmentEntries.length,
     internshipEntries.length,
     projectEntries.length,
     achievementEntries.length,
@@ -394,6 +431,7 @@ export function EuropassTemplate({
     certificationEntries.length,
     hasLanguages,
     hasEnglishCert,
+    languageExamCerts,
     skillEntries.length,
     hobbyEntries.length,
     recommendations,
@@ -452,6 +490,16 @@ export function EuropassTemplate({
               secKey: "education",
               startIndex: 0,
               endIndex: educationEntries.length,
+            });
+          }
+          break;
+        case "employment":
+          if (employmentEntries.length > 0) {
+            allItems.push({
+              key: "employment_all",
+              secKey: "employment",
+              startIndex: 0,
+              endIndex: employmentEntries.length,
             });
           }
           break;
@@ -594,7 +642,9 @@ export function EuropassTemplate({
         case "languages":
           return 110;
         case "englishCertificate":
-          return 200;
+          return 200 * Math.max(1, (hasPrimaryCert ? 1 : 0) + languageExamCerts.length);
+        case "employment":
+          return 38 + employmentEntries.length * 130;
         case "internships":
           return 38 + internshipEntries.length * 130;
         case "academicProjects":
@@ -637,12 +687,14 @@ export function EuropassTemplate({
     languages,
     englishCertificate,
     hasEnglishCert,
+    languageExamCerts,
     skillEntries.length,
     skillsHeading,
     hobbyEntries.length,
     recommendations,
     declaration,
     educationEntries.length,
+    employmentEntries.length,
     internshipEntries.length,
     projectEntries.length,
     achievementEntries.length,
@@ -738,6 +790,66 @@ export function EuropassTemplate({
               onUpdate={updateEducation}
               onRemove={removeEducation}
               onDeleteSection={() => deleteSection("education")}
+            />
+          ) : null;
+        }
+        case "employment": {
+          let slice: typeof employmentEntries;
+          if (
+            item.splitEntryIndex !== undefined &&
+            item.bulletSplitCount !== undefined &&
+            item.splitPart !== undefined
+          ) {
+            const splitIdx = item.splitEntryIndex;
+            const bCount = item.bulletSplitCount;
+            const target = employmentEntries[splitIdx];
+            const allBullets = parseDescriptionToBullets(target?.description || "");
+
+            if (item.splitPart === 1) {
+              const regular = employmentEntries.slice(
+                item.startIndex ?? 0,
+                splitIdx
+              );
+              const part1Target = {
+                ...target,
+                description: allBullets
+                  .slice(0, bCount)
+                  .map(stripLeadingMarkers)
+                  .map((b) => `• ${b}`)
+                  .join("\n"),
+              };
+              slice = [...regular, part1Target];
+            } else {
+              const part2Target = {
+                ...target,
+                hideHeader: true,
+                description: allBullets
+                  .slice(bCount)
+                  .map(stripLeadingMarkers)
+                  .map((b) => `• ${b}`)
+                  .join("\n"),
+              };
+              const regular = employmentEntries.slice(
+                splitIdx + 1,
+                item.endIndex ?? employmentEntries.length
+              );
+              slice = [part2Target, ...regular];
+            }
+          } else {
+            slice = employmentEntries.slice(
+              item.startIndex ?? 0,
+              item.endIndex ?? employmentEntries.length
+            );
+          }
+          return slice.length > 0 ? (
+            <InternshipSection
+              entries={slice}
+              title={item.title}
+              isInteractive={isInteractive}
+              onAdd={addEmployment}
+              onUpdate={updateEmployment}
+              onRemove={removeEmployment}
+              onDeleteSection={() => deleteSection("employment")}
             />
           ) : null;
         }
@@ -914,14 +1026,25 @@ export function EuropassTemplate({
             />
           ) : null;
         case "englishCertificate":
-          return (hasEnglishCert && englishCertificate) ? (
-            <EnglishCertificateSection
-              cert={englishCertificate || undefined}
-              title={item.title}
-              isInteractive={isInteractive}
-              onUpdate={setEnglishCertificate}
-              onDeleteSection={() => deleteSection("englishCertificate")}
-            />
+          return hasEnglishCert ? (
+            <>
+              {hasPrimaryCert && englishCertificate && (
+                <EnglishCertificateSection
+                  cert={englishCertificate || undefined}
+                  title={item.title}
+                  isInteractive={isInteractive}
+                  onUpdate={setEnglishCertificate}
+                  onDeleteSection={() => deleteSection("englishCertificate")}
+                />
+              )}
+              {languageExamCerts.map(({ id, cert }) => (
+                <EnglishCertificateSection
+                  key={id}
+                  cert={cert}
+                  title={(cert.examName || "LANGUAGE EXAMINATION").toUpperCase()}
+                />
+              ))}
+            </>
           ) : null;
         case "skills": {
           const slice = skillEntries.slice(
@@ -1021,7 +1144,9 @@ export function EuropassTemplate({
       declaration,
       englishCertificate,
       hasEnglishCert,
+      languageExamCerts,
       educationEntries,
+      employmentEntries,
       internshipEntries,
       academicInterests,
       projectEntries,
@@ -1041,6 +1166,7 @@ export function EuropassTemplate({
       setMotherTongue,
       setEnglishCertificate,
       updateEducation,
+      updateEmployment,
       updateInternship,
       updateAcademicInterest,
       updateAcademicProject,
@@ -1502,9 +1628,14 @@ export function EuropassTemplate({
             placeSplittable("education", "EDUCATION AND TRAINING", educationEntries);
           }
           break;
+        case "employment":
+          if (employmentEntries.length > 0) {
+            placeSplittable("employment", "WORK EXPERIENCE", employmentEntries);
+          }
+          break;
         case "internships":
           if (internshipEntries.length > 0) {
-            placeSplittable("internships", "WORK EXPERIENCE / INTERNSHIPS", internshipEntries);
+            placeSplittable("internships", internshipsHeading, internshipEntries);
           }
           break;
         case "academicInterests":
@@ -1594,12 +1725,15 @@ export function EuropassTemplate({
     languages,
     englishCertificate,
     hasEnglishCert,
+    languageExamCerts,
     skillEntries,
     skillsHeading,
     hobbyEntries,
     recommendations,
     declaration,
     educationEntries,
+    internshipsHeading,
+    employmentEntries,
     internshipEntries,
     projectEntries,
     achievementEntries,
@@ -1642,7 +1776,7 @@ export function EuropassTemplate({
             style={{ height: "275mm", boxSizing: "border-box" }}
           />
           <div data-measure="header">
-            <EuropassHeader personal={data.personal} />
+            <EuropassHeader personal={data.personal} schemaVersion={data.meta?.schemaVersion} />
           </div>
 
           {/* Atomic sections */}
@@ -1661,9 +1795,12 @@ export function EuropassTemplate({
               <LanguageSkillsSection motherTongue={motherTongue} entries={languages} />
             </div>
           )}
-          {hasEnglishCert && englishCertificate && (
+          {hasEnglishCert && (
             <div data-measure="englishCertificate">
-              <EnglishCertificateSection cert={englishCertificate} />
+              {hasPrimaryCert && englishCertificate && <EnglishCertificateSection cert={englishCertificate} />}
+              {languageExamCerts.map(({ id, cert }) => (
+                <EnglishCertificateSection key={id} cert={cert} title={(cert.examName || "LANGUAGE EXAMINATION").toUpperCase()} />
+              ))}
             </div>
           )}
           {data.declaration && (
@@ -1703,9 +1840,19 @@ export function EuropassTemplate({
             </div>
           ))}
 
+          {/* Employment */}
+          <div data-measure-title="employment" className={styles.sectionWrapper}>
+            <EuropassSectionTitle title="WORK EXPERIENCE" />
+          </div>
+          {employmentEntries.map((e, idx) => (
+            <div key={e.id} data-measure-entry="employment" data-index={idx}>
+              <InternshipSection entries={[e]} title="" />
+            </div>
+          ))}
+
           {/* Internships */}
           <div data-measure-title="internships" className={styles.sectionWrapper}>
-            <EuropassSectionTitle title="WORK EXPERIENCE / INTERNSHIPS" />
+            <EuropassSectionTitle title={internshipsHeading} />
           </div>
           {internshipEntries.map((e, idx) => (
             <div key={e.id} data-measure-entry="internships" data-index={idx}>
@@ -1822,12 +1969,13 @@ export function EuropassTemplate({
                 >
                   <EuropassHeader
                     personal={data.personal}
+                    schemaVersion={data.meta?.schemaVersion}
                     isInteractive={isInteractive}
                     onUpdatePersonal={setPersonal}
                   />
                 </ResumeInteractiveSection>
               ) : (
-                <EuropassHeader personal={data.personal} />
+                <EuropassHeader personal={data.personal} schemaVersion={data.meta?.schemaVersion} />
               )
             )}
             {pageItems.map((item) => {

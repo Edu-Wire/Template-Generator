@@ -8,9 +8,11 @@ import { useStudentAcademicProfile } from "../context/AcademicProfileContext";
 import { useGlobalStudent } from "@/lib/context/GlobalStudentContext";
 import { HinglishRewriteControl } from "@/components/ui/HinglishRewriteControl";
 import { buildAcademicProfileSummary } from "../utils/buildAcademicProfileSummary";
+import { AiAssistControl, AI_ACTIONS } from "../components/AiAssistControl";
+import { buildAboutMeFacts } from "../lib/aiFacts";
 
 export function AboutMeForm() {
-  const { data, setAboutMe } = useDocumentState();
+  const { data, setAboutMe, setMeta } = useDocumentState();
   const { selectedStudentData, applicationTarget } = useGlobalStudent();
   const {
     primaryDegree,
@@ -22,6 +24,18 @@ export function AboutMeForm() {
 
   const [showTemplateWhenFilled, setShowTemplateWhenFilled] = useState(false);
   const currentText = data.aboutMe ?? "";
+
+  const markAi = (isAi: boolean) => {
+    const next = { ...(data.meta?.fieldSource ?? {}) };
+    if (isAi) next.aboutMe = "ai";
+    else delete next.aboutMe;
+    setMeta({ fieldSource: next });
+  };
+  // A manual edit after an accepted AI suggestion makes the text manual again.
+  const editAboutMe = (text: string) => {
+    if (data.meta?.fieldSource?.aboutMe === "ai") markAi(false);
+    setAboutMe(text);
+  };
 
   const suggestedTemplate = useMemo(() => {
     const s = selectedStudentData?.student;
@@ -104,7 +118,11 @@ export function AboutMeForm() {
           </Label>
           <button
             type="button"
-            onClick={() => setAboutMe(suggestedTemplate)}
+            onClick={() => {
+              if (!currentText.trim() || window.confirm("Replace your current About Me text with the template?")) {
+                editAboutMe(suggestedTemplate);
+              }
+            }}
             className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-md transition-all border text-indigo-700 hover:text-indigo-800 bg-indigo-50/80 hover:bg-indigo-100/90 border-indigo-200/90 shadow-2xs cursor-pointer active:scale-98"
             title="Auto-generate a clean, professional profile with student's academic background and future study goals"
           >
@@ -118,7 +136,7 @@ export function AboutMeForm() {
           rows={10}
           className="min-h-[220px] resize-y"
           value={currentText}
-          onChange={(e) => setAboutMe(e.target.value)}
+          onChange={(e) => editAboutMe(e.target.value)}
           placeholder="Write a short paragraph about your background, goals, and what makes you stand out…"
         />
 
@@ -132,6 +150,23 @@ export function AboutMeForm() {
             {currentText.length} chars
           </p>
         </div>
+        <AiAssistControl
+          fieldName="aboutMe"
+          value={currentText}
+          onApply={setAboutMe}
+          onAiChange={markAi}
+          programmeContext={[applicationTarget?.intendedCourse, applicationTarget?.universityName].filter(Boolean).join(" at ")}
+          actions={[
+            ...(currentText.trim() ? [AI_ACTIONS.improve, AI_ACTIONS.grammar] : []),
+            AI_ACTIONS.aboutMe,
+            ...(currentText.trim() && applicationTarget?.intendedCourse ? [AI_ACTIONS.programme] : []),
+          ]}
+          getSource={(a) =>
+            a.mode === "GENERATE_ABOUT_ME"
+              ? buildAboutMeFacts(data, { course: applicationTarget?.intendedCourse, university: applicationTarget?.universityName })
+              : currentText
+          }
+        />
       </div>
 
       {/* ── Degree & Profile Opening Template ── */}

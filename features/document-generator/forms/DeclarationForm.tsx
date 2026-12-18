@@ -3,6 +3,7 @@
 import { useDocumentState } from "../hooks/useDocumentState";
 import { Label } from "@/components/ui/Label";
 import { Textarea } from "@/components/ui/Textarea";
+import { DEFAULT_DECLARATION } from "@/lib/export/prepareExportData";
 
 export function DeclarationForm() {
   const { data, setDeclaration } = useDocumentState();
@@ -16,8 +17,12 @@ export function DeclarationForm() {
         className="min-h-[140px] resize-y"
         value={data.declaration ?? ""}
         onChange={(e) => setDeclaration(e.target.value)}
-        placeholder="I hereby declare that all the information provided above is true and accurate to the best of my knowledge…"
+        placeholder={DEFAULT_DECLARATION}
       />
+      <p className="text-[11px] text-slate-400">
+        The declaration is always included in the CV. If you leave this empty, the standard
+        statement above is printed.
+      </p>
     </div>
   );
 }

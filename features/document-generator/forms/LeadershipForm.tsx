@@ -32,6 +32,8 @@ export function LeadershipForm() {
           <EntryCardHeader
             index={idx}
             onRemove={() => removeLeadershipActivity(entry.id)}
+            listKey="leadershipActivities"
+            entryId={entry.id}
           />
 
           <div className="grid grid-cols-2 gap-3">

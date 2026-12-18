@@ -17,6 +17,7 @@ export interface TransformTextApiRequest {
   text: string;
   mode?: TransformationMode;
   fieldName?: string;
+  context?: string;
 }
 
 export async function POST(req: NextRequest) {
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { text, mode, fieldName } = body;
+    const { text, mode, fieldName, context } = body;
 
     if (typeof text !== "string") {
       return NextResponse.json(
@@ -54,10 +55,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const ALLOWED_MODES = [
+      "HINGLISH_TO_ENGLISH", "REWRITE_NATURAL", "GRAMMAR_ONLY", "IMPROVE_DESCRIPTION",
+      "REWRITE_RESPONSIBILITIES", "GENERATE_ABOUT_ME", "PROGRAMME_FOCUS",
+    ];
+    if (mode !== undefined && !ALLOWED_MODES.includes(mode)) {
+      return NextResponse.json(
+        { success: false, error: { code: "INVALID_MODE", message: "Unsupported transformation mode.", statusCode: 400 } },
+        { status: 400 }
+      );
+    }
+
     const result = await transformText({
       text,
       mode,
       fieldName,
+      context: typeof context === "string" ? context : undefined,
     });
 
     if (!result.success) {

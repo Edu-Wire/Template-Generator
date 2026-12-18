@@ -7,6 +7,24 @@ import { Textarea } from "@/components/ui/Textarea";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { EntryCardHeader } from "./shared";
+import { AiAssistControl, AI_ACTIONS } from "../components/AiAssistControl";
+import type { EducationEntry } from "@/types";
+
+const EDU_EXTRA_FIELDS: Array<[keyof EducationEntry, string, string?]> = [
+  ["specialisation", "Specialisation"],
+  ["educationLevel", "Education level"],
+  ["mainSubjects", "Main subjects"],
+  ["thesisTitle", "Thesis title"],
+  ["percentage", "Percentage"],
+  ["cgpa", "CGPA"],
+  ["cgpaScale", "CGPA scale", "e.g. 10"],
+  ["eqfLevel", "EQF level (only if documented)"],
+  ["credits", "Credits"],
+  ["creditType", "Credit type", "e.g. ECTS"],
+  ["city", "City"],
+  ["country", "Country"],
+  ["supportingLink", "Supporting link"],
+];
 
 export function EducationForm() {
   const { data, addEducation, updateEducation, removeEducation } =
@@ -27,6 +45,8 @@ export function EducationForm() {
           <EntryCardHeader
             index={idx}
             onRemove={() => removeEducation(entry.id)}
+            listKey="education"
+            entryId={entry.id}
           />
 
           <div>
@@ -83,6 +103,7 @@ export function EducationForm() {
               <Input
                 id={`edu-end-${entry.id}`}
                 type="date"
+                disabled={!!entry.currentlyStudying}
                 value={entry.endDate ?? ""}
                 onChange={(e) =>
                   updateEducation(entry.id, { endDate: e.target.value })
@@ -130,6 +151,41 @@ export function EducationForm() {
             </div>
           </div>
 
+
+          <details className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+            <summary className="cursor-pointer text-xs font-semibold text-slate-600">
+              Additional education information
+            </summary>
+            <div className="grid grid-cols-2 gap-3 pt-3">
+              {EDU_EXTRA_FIELDS.map(([key, label, placeholder]) => (
+                <div key={key}>
+                  <Label htmlFor={`edu-${key}-${entry.id}`}>{label}</Label>
+                  <Input
+                    id={`edu-${key}-${entry.id}`}
+                    value={(entry[key] as string | undefined) ?? ""}
+                    onChange={(e) =>
+                      updateEducation(entry.id, { [key]: e.target.value } as Partial<EducationEntry>)
+                    }
+                    placeholder={placeholder}
+                  />
+                </div>
+              ))}
+              <label className="col-span-2 flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={!!entry.currentlyStudying}
+                  onChange={(e) =>
+                    updateEducation(entry.id, {
+                      currentlyStudying: e.target.checked,
+                      ...(e.target.checked ? { endDate: "" } : {}),
+                    })
+                  }
+                />
+                Currently studying here
+              </label>
+            </div>
+          </details>
+
           <div>
             <Label htmlFor={`edu-desc-${entry.id}`}>Description</Label>
             <Textarea
@@ -141,6 +197,12 @@ export function EducationForm() {
                 updateEducation(entry.id, { description: e.target.value })
               }
               placeholder="Key achievements, grades, activities…"
+            />
+            <AiAssistControl
+              fieldName={`education_desc_${entry.id}`}
+              value={entry.description ?? ""}
+              onApply={(text) => updateEducation(entry.id, { description: text })}
+              actions={[AI_ACTIONS.improve, AI_ACTIONS.grammar]}
             />
           </div>
         </div>

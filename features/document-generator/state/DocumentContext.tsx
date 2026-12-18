@@ -6,6 +6,7 @@ import {
   useMemo,
   useReducer,
   useEffect,
+  useState,
   useRef,
   type Dispatch,
   type ReactNode,
@@ -94,29 +95,26 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   const { selectedStudentData, selectedStudentId } = useGlobalStudent();
   const currentLoadedIdRef = useRef<string | null>(null);
 
-  const [data, dispatch] = useReducer(
-    documentReducer,
-    undefined,
-    () => {
-      if (typeof window !== "undefined") {
-        try {
-          const urlParams = new URLSearchParams(window.location.search);
-          const initialStudentId = urlParams.get("studentId");
-          const storageKey = getResumeSessionStorageKey(initialStudentId);
-          const saved = readCachedResume(storageKey);
-          if (saved) {
-            const parsed = JSON.parse(saved);
-            if (parsed && typeof parsed === "object") {
-              return sanitizeCachedEducation(parsed);
-            }
-          }
-        } catch {
-          // ignore parsing error
+  // The server and the first client render must agree, so the reducer always starts empty.
+  // The cached working copy is restored in an effect right after hydration (never during render).
+  const [data, dispatch] = useReducer(documentReducer, undefined, createEmptyDocumentData);
+  const [cacheRestored, setCacheRestored] = useState(false);
+
+  useEffect(() => {
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const saved = readCachedResume(getResumeSessionStorageKey(urlParams.get("studentId")));
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === "object") {
+          dispatch({ type: "LOAD_STUDENT", payload: sanitizeCachedEducation(parsed) });
         }
       }
-      return createEmptyDocumentData();
+    } catch {
+      // ignore parsing error
     }
-  );
+    queueMicrotask(() => setCacheRestored(true));
+  }, []);
 
   // Automatically load fresh resume data whenever a new student is selected from CRM
   useEffect(() => {
@@ -246,8 +244,10 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     }
   }, [selectedStudentData, data.englishCertificate]);
 
-  // Keep sessionStorage in sync for the active student
+  // Keep sessionStorage in sync for the active student (only after the cache was restored,
+  // so the empty initial state can never overwrite a saved working copy).
   useEffect(() => {
+    if (!cacheRestored) return;
     if (typeof window !== "undefined") {
       try {
         const activeKey = getResumeSessionStorageKey(selectedStudentId);
@@ -256,7 +256,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         // ignore storage error
       }
     }
-  }, [data, selectedStudentId]);
+  }, [data, selectedStudentId, cacheRestored]);
 
   const value = useMemo(() => ({ data, dispatch }), [data]);
 

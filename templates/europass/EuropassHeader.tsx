@@ -10,6 +10,8 @@ interface EuropassHeaderProps {
   personal?: PersonalDetails;
   isInteractive?: boolean;
   onUpdatePersonal?: (patch: Partial<PersonalDetails>) => void;
+  /** DocumentData.meta.schemaVersion; >= 2 hides the passport number unless opted in. */
+  schemaVersion?: number;
 }
 
 function formatPhone(phone?: string): string {
@@ -137,7 +139,9 @@ export const EuropassHeader = memo(function EuropassHeader({
   personal,
   isInteractive = false,
   onUpdatePersonal,
+  schemaVersion,
 }: EuropassHeaderProps) {
+  const personalIsV2 = (schemaVersion ?? 1) >= 2;
   const [hasImageError, setHasImageError] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -202,11 +206,23 @@ export const EuropassHeader = memo(function EuropassHeader({
   const rawName = personal.fullName || "";
   const displayName = cleanDisplayName(rawName) || rawName;
 
+  // New (schemaVersion >= 2) CVs keep the passport/ID number out of the document unless the
+  // counsellor explicitly opts in. Legacy documents print it exactly as before.
+  const showPassportNumber =
+    Boolean(personal.passportNumber) &&
+    (!personalIsV2 || personal.includeIdentityDocumentInExport === true || isInteractive);
   const hasIdentityLine1 =
-    isInteractive || personal.passportNumber || personal.nationality || personal.dateOfBirth;
+    isInteractive ||
+    showPassportNumber ||
+    personal.nationality ||
+    (personal.extraNationalities?.length ?? 0) > 0 ||
+    personal.dateOfBirth;
   const hasIdentityLine2 = isInteractive || personal.placeOfBirth || personal.gender;
-  const hasPhone = isInteractive || Boolean(personal.phone);
-  const hasEmail = isInteractive || Boolean(personal.email);
+  const extraNationalities = (personal.extraNationalities ?? []).map((v) => v.trim()).filter(Boolean);
+  const additionalPhones = (personal.additionalPhones ?? []).map((v) => v.trim()).filter(Boolean);
+  const additionalEmails = (personal.additionalEmails ?? []).map((v) => v.trim()).filter(Boolean);
+  const hasPhone = isInteractive || Boolean(personal.phone) || additionalPhones.length > 0;
+  const hasEmail = isInteractive || Boolean(personal.email) || additionalEmails.length > 0;
   const hasAddress = isInteractive || Boolean(personal.address);
   const hasPortfolio = Boolean(personal.portfolioUrl && personal.portfolioUrl.trim().length > 0);
   const hasLinkedIn = Boolean(personal.linkedinUrl && personal.linkedinUrl.trim().length > 0);
@@ -365,7 +381,7 @@ export const EuropassHeader = memo(function EuropassHeader({
               {/* Row 1: Passport · Nationality · Date of birth */}
               {hasIdentityLine1 && (
                 <div className={styles.identityRow}>
-                  {(isInteractive || personal.passportNumber) && (
+                  {(isInteractive || showPassportNumber) && (
                     <span className={styles.identityItem}>
                       <span className={styles.identityLabel}>Passport:</span>{" "}
                       {isInteractive && onUpdatePersonal ? (
@@ -383,7 +399,7 @@ export const EuropassHeader = memo(function EuropassHeader({
                       )}
                     </span>
                   )}
-                  {(isInteractive || personal.nationality) && (
+                  {(isInteractive || personal.nationality || extraNationalities.length > 0) && (
                     <span className={styles.identityItem}>
                       <span className={styles.identityLabel}>Nationality:</span>{" "}
                       {isInteractive && onUpdatePersonal ? (
@@ -397,6 +413,12 @@ export const EuropassHeader = memo(function EuropassHeader({
                       ) : (
                         <span className={styles.identityValue}>
                           {personal.nationality}
+                        </span>
+                      )}
+                      {extraNationalities.length > 0 && (
+                        <span className={styles.identityValue}>
+                          {personal.nationality ? ", " : ""}
+                          {extraNationalities.join(", ")}
                         </span>
                       )}
                     </span>
@@ -490,6 +512,12 @@ export const EuropassHeader = memo(function EuropassHeader({
                       ) : (
                         <span className={styles.identityValueNoWrap}>{formatPhone(personal.phone)}</span>
                       )}
+                      {additionalPhones.map((ph, i) => (
+                        <span key={`ph-${i}`} className={styles.identityValueNoWrap}>
+                          {personal.phone || i > 0 ? " · " : ""}
+                          {formatPhone(ph)}
+                        </span>
+                      ))}
                     </div>
                   )}
 
@@ -527,6 +555,19 @@ export const EuropassHeader = memo(function EuropassHeader({
                           {personal.email}
                         </a>
                       )}
+                      {additionalEmails.map((em, i) => (
+                        <span key={`em-${i}`}>
+                          {personal.email || i > 0 ? ", " : ""}
+                          <a
+                            href={`mailto:${em}`}
+                            data-pdf-link={`mailto:${em}`}
+                            className={styles.blueLink}
+                            aria-label={`Send email to ${em}`}
+                          >
+                            {em}
+                          </a>
+                        </span>
+                      ))}
                     </div>
                   )}
                 </div>

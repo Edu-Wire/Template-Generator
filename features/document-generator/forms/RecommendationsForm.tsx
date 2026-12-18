@@ -32,6 +32,8 @@ export function RecommendationsForm() {
           <EntryCardHeader
             index={idx}
             onRemove={() => removeRecommendation(entry.id)}
+            listKey="recommendations"
+            entryId={entry.id}
           />
 
           <div className="grid grid-cols-2 gap-3">

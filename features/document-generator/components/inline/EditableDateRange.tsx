@@ -12,6 +12,8 @@ interface EditableDateRangeProps {
   isInteractive?: boolean;
   className?: string;
   placeholder?: string;
+  /** Ongoing (e.g. currently employed): shows "start – Present" when there is no end date. */
+  ongoing?: boolean;
 }
 
 export function EditableDateRange({
@@ -21,6 +23,7 @@ export function EditableDateRange({
   isInteractive = false,
   className = "",
   placeholder = "Add dates",
+  ongoing = false,
 }: EditableDateRangeProps) {
   const [isEditing, setIsEditing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -28,11 +31,12 @@ export function EditableDateRange({
   const formatDisplay = useCallback((start?: string, end?: string): string => {
     const s = formatDateDMY(start);
     const e = formatDateDMY(end);
+    if (s && !e && ongoing) return `${s} – Present`;
     if (s && e) return `${s} – ${e}`;
     if (s) return s;
     if (e) return e;
     return "";
-  }, []);
+  }, [ongoing]);
 
   const currentDisplay = formatDisplay(startDate, endDate);
   const [localValue, setLocalValue] = useState(currentDisplay);

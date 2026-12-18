@@ -31,9 +31,15 @@ export type {
   LeadershipActivity,
   Certification,
   CustomSectionEntry,
+  WorkExperienceEntry,
+  LanguageExam,
+  FieldSource,
+  DocumentMeta,
+  CvTemplateId,
+  CvThemeId,
 } from "./document";
 
-export { DEFAULT_MOVABLE_SECTION_ORDER } from "./document";
+export { DEFAULT_MOVABLE_SECTION_ORDER, ALL_MOVABLE_SECTION_IDS } from "./document";
 
 
 export type {

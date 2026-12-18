@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { DocumentData } from "@/types";
-import { DEFAULT_MOVABLE_SECTION_ORDER } from "@/types";
+import { getCompleteSectionOrder, findCustomSection } from "../lib/customSections";
 import type { GuidanceResult } from "../guidance/types";
 import { useDocumentState } from "../hooks/useDocumentState";
 
@@ -32,7 +32,8 @@ export const RESUME_SECTION_METADATA: Record<
   personalDetails:      { order: 1,  title: "Personal Details",                    group: "profile" },
   aboutMe:              { order: 2,  title: "About Me",                            group: "profile" },
   education:            { order: 3,  title: "Education and Training",              group: "experience" },
-  internships:          { order: 4,  title: "Work Experience / Internships",       group: "experience" },
+  employment:           { order: 4,  title: "Work Experience",                     group: "experience" },
+  internships:          { order: 4,  title: "Internships and Training",            group: "experience" },
   academicProjects:     { order: 5,  title: "Academic Projects",                   group: "experience" },
   certifications:       { order: 6,  title: "Certifications",                      group: "experience" },
   academicInterests:    { order: 7,  title: "Academic Interests",                  group: "strength" },
@@ -62,15 +63,11 @@ export function ResumeSectionSidebar({
   const isOrderCustomized = Boolean(customOrder && customOrder.length > 0);
 
   // Compute active order with personalDetails permanently pinned as index 0 (Section 01)
-  const activeOrder = useMemo(() => {
-    const movable = customOrder ?? DEFAULT_MOVABLE_SECTION_ORDER;
-    // Guarantee completeness in case an old draft or custom array was missing any section
-    const completeMovable = [
-      ...movable,
-      ...DEFAULT_MOVABLE_SECTION_ORDER.filter((id) => !movable.includes(id)),
-    ];
-    return ["personalDetails", ...completeMovable];
-  }, [customOrder]);
+  const activeOrder = useMemo(
+    // Complete in case an old draft was missing a section; includes user-defined sections.
+    () => ["personalDetails", ...getCompleteSectionOrder({ sectionOrder: customOrder, customSections: data.customSections })],
+    [customOrder, data.customSections]
+  );
 
   // Compute filled status and count for each section in activeOrder
   const sectionsList = useMemo<ResumeSectionItem[]>(() => {
@@ -86,6 +83,7 @@ export function ResumeSectionSidebar({
 
     const counts: Record<string, number> = {
       education: (data.education ?? []).length,
+      employment: (data.employment ?? []).length,
       internships: (data.internships ?? []).length,
       academicProjects: (data.academicProjects ?? []).length,
       certifications: (data.certifications ?? []).length,
@@ -109,16 +107,19 @@ export function ResumeSectionSidebar({
     }
 
     return activeOrder.map((id, index) => {
+      const customEntry = findCustomSection(data, id);
       const meta = RESUME_SECTION_METADATA[id] ?? {
         order: index + 1,
-        title: id,
+        title: customEntry ? customEntry.title.trim() || "Untitled section" : id,
         group: "strength" as const,
       };
 
       let isFilled = false;
       let count: number | undefined;
 
-      if (id === "personalDetails") {
+      if (customEntry) {
+        isFilled = customEntry.content.trim().length > 0;
+      } else if (id === "personalDetails") {
         isFilled = isPersonalFilled;
       } else if (id === "aboutMe") {
         isFilled = isAboutMeFilled;

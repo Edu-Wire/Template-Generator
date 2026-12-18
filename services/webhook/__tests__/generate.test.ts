@@ -46,6 +46,20 @@ function makeRequest(
   });
 }
 
+
+/** reviewUrl contract: "/?studentId=<id>&docId=<documentId>&type=<TYPE>", same-origin and relative. */
+function assertUnifiedReviewUrl(
+  body: { reviewUrl: string; documentId: string },
+  studentId: string,
+  type: string
+): void {
+  assert.ok(body.reviewUrl.startsWith("/?"), "reviewUrl must be a same-origin path to the studio root");
+  const params = new URL(body.reviewUrl, "http://localhost").searchParams;
+  assert.strictEqual(params.get("studentId"), studentId);
+  assert.strictEqual(params.get("docId"), body.documentId);
+  assert.strictEqual(params.get("type"), type);
+}
+
 describe("Unified Document Generation Webhook", () => {
   beforeEach(async () => {
     process.env.DOCUMENT_WEBHOOK_API_KEY = TEST_API_KEY;
@@ -67,7 +81,8 @@ describe("Unified Document Generation Webhook", () => {
     assert.ok(body.documentId.startsWith("DOC-"));
     assert.strictEqual(body.studentId, KNOWN_CACHED_STUDENT_ID);
     assert.strictEqual(body.documentType, "SOP");
-    assert.ok(body.reviewUrl.startsWith("/sop-generator/DOC-"));
+    // Unified review URL (commit 55d61be): every document type opens in the Template Studio at "/".
+    assertUnifiedReviewUrl(body, KNOWN_CACHED_STUDENT_ID, "SOP");
     assert.ok(body.createdAt);
   });
 
@@ -229,7 +244,7 @@ describe("Unified Document Generation Webhook", () => {
     assert.strictEqual(res.status, 200);
     assert.strictEqual(body.success, true);
     assert.strictEqual(body.documentType, "RESUME");
-    assert.ok(body.reviewUrl.includes("resume-builder"));
+    assertUnifiedReviewUrl(body, KNOWN_CACHED_STUDENT_ID, "RESUME");
   });
 
   test("Scenario 9: LOR document generation (scaffolded)", async () => {
@@ -244,7 +259,7 @@ describe("Unified Document Generation Webhook", () => {
     assert.strictEqual(res.status, 200);
     assert.strictEqual(body.success, true);
     assert.strictEqual(body.documentType, "LOR");
-    assert.ok(body.reviewUrl.includes("lor-generator"));
+    assertUnifiedReviewUrl(body, KNOWN_CACHED_STUDENT_ID, "LOR");
   });
 
   test("Scenario 10: GET /api/documents/[documentId] returns saved document", async () => {

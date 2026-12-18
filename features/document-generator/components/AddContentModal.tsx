@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import type { DocumentData } from "@/types";
 import type { GuidanceResult } from "../guidance/types";
 import { useDocumentState } from "../hooks/useDocumentState";
+import { registerCustomSectionTitle } from "@/features/dashboard/utils/documentStudioSync";
 
 interface AddContentModalProps {
   isOpen: boolean;
@@ -38,10 +39,17 @@ const SECTION_OPTIONS: SectionOption[] = [
     isRepeatable: true,
   },
   {
-    id: "internships",
-    title: "Work Experience / Internships",
-    description: "Add internships, jobs, and professional experience.",
+    id: "employment",
+    title: "Work Experience",
+    description: "Add professional employment history.",
     icon: "💼",
+    isRepeatable: true,
+  },
+  {
+    id: "internships",
+    title: "Internships and Training",
+    description: "Add internships and work-based training.",
+    icon: "🧑‍💼",
     isRepeatable: true,
   },
   {
@@ -147,6 +155,7 @@ export function AddContentModal({
 }: AddContentModalProps) {
   const {
     addEducation,
+    addEmployment,
     addInternship,
     addAcademicProject,
     addCertification,
@@ -158,7 +167,23 @@ export function AddContentModal({
     addSkill,
     addHobby,
     addRecommendation,
+    addCustomSection,
   } = useDocumentState();
+
+  const [isNamingCustom, setIsNamingCustom] = useState(false);
+  const [customTitle, setCustomTitle] = useState("");
+
+  function handleCreateCustomSection() {
+    const title = customTitle.trim();
+    if (!title) return;
+    // Titles with a standard keyword (e.g. "Volunteer Work") must stay custom when re-parsed.
+    registerCustomSectionTitle(title);
+    const id = addCustomSection(title);
+    setIsNamingCustom(false);
+    setCustomTitle("");
+    onSelectSection(id);
+    onClose();
+  }
 
   const guidanceMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -177,6 +202,8 @@ export function AddContentModal({
         return { isAdded: Boolean(data.aboutMe && data.aboutMe.trim().length > 0) };
       case "education":
         return { isAdded: (data.education ?? []).length > 0, count: (data.education ?? []).length };
+      case "employment":
+        return { isAdded: (data.employment ?? []).length > 0, count: (data.employment ?? []).length };
       case "internships":
         return { isAdded: (data.internships ?? []).length > 0, count: (data.internships ?? []).length };
       case "academicProjects":
@@ -226,6 +253,9 @@ export function AddContentModal({
       case "education":
         if ((data.education ?? []).length === 0) addEducation();
         break;
+      case "employment":
+        if ((data.employment ?? []).length === 0) addEmployment();
+        break;
       case "internships":
         if ((data.internships ?? []).length === 0) addInternship();
         break;
@@ -268,6 +298,9 @@ export function AddContentModal({
     switch (id) {
       case "education":
         addEducation();
+        break;
+      case "employment":
+        addEmployment();
         break;
       case "internships":
         addInternship();
@@ -449,6 +482,97 @@ export function AddContentModal({
                 </div>
               );
             })}
+
+            {/* Custom sections: the user decides the title and the text */}
+            <div className="md:col-span-2 p-3.5 rounded-xl border border-dashed border-slate-300 bg-white">
+              <div className="flex items-start gap-2.5">
+                <span className="text-lg flex-shrink-0" aria-hidden="true">➕</span>
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-xs font-semibold text-slate-900">Custom Section</h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                    Create your own section with any title and write whatever you need, e.g.
+                    Publications, Projects or References.
+                  </p>
+                </div>
+                {!isNamingCustom && (
+                  <button
+                    type="button"
+                    onClick={() => setIsNamingCustom(true)}
+                    className="h-7 px-3 rounded-lg bg-[#096491] hover:bg-[#074f74] text-white text-[11px] font-semibold transition-colors flex items-center gap-1 cursor-pointer shadow-2xs flex-shrink-0"
+                  >
+                    <span>+</span>
+                    <span>Add Custom Section</span>
+                  </button>
+                )}
+              </div>
+
+              {isNamingCustom && (
+                <form
+                  className="mt-3 flex items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleCreateCustomSection();
+                  }}
+                >
+                  <input
+                    autoFocus
+                    type="text"
+                    maxLength={60}
+                    value={customTitle}
+                    onChange={(e) => setCustomTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.stopPropagation();
+                        setIsNamingCustom(false);
+                        setCustomTitle("");
+                      }
+                    }}
+                    placeholder="Section title"
+                    aria-label="Custom section title"
+                    className="flex-1 min-w-0 px-3 py-1.5 text-xs text-slate-800 border border-slate-300 rounded-lg outline-none focus:border-[#096491] focus:ring-2 focus:ring-sky-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsNamingCustom(false);
+                      setCustomTitle("");
+                    }}
+                    className="px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!customTitle.trim()}
+                    className="px-3 py-1.5 text-[11px] font-semibold text-white bg-[#096491] hover:bg-[#074f74] disabled:opacity-40 disabled:cursor-not-allowed rounded-lg cursor-pointer"
+                  >
+                    Create
+                  </button>
+                </form>
+              )}
+
+              {(data.customSections ?? []).length > 0 && (
+                <ul className="mt-3 pt-3 border-t border-slate-100 space-y-1.5">
+                  {(data.customSections ?? []).map((c) => (
+                    <li key={c.id} className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-emerald-700 truncate">
+                        ✓ {c.title.trim() || "Untitled section"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectSection(c.id);
+                          onClose();
+                        }}
+                        className="text-[11px] font-semibold text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 px-2.5 py-1 rounded-md transition-colors cursor-pointer shadow-2xs flex-shrink-0"
+                      >
+                        Edit
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
 
           {/* Footer */}

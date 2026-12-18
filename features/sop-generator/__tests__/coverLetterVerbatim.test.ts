@@ -85,6 +85,7 @@ describe("Visa Cover Letter & Multi-Student Verification", () => {
     assert.ok(headings.includes("ABOUT ME"));
     assert.ok(headings.includes("EDUCATION AND TRAINING"));
     assert.ok(headings.includes("LANGUAGE SKILLS"));
-    assert.ok(headings.includes("DECLARATION"));
+    // No placeholder declaration is invented; it only appears if the CRM or counsellor provides one.
+    assert.ok(!headings.includes("DECLARATION"));
   });
 });

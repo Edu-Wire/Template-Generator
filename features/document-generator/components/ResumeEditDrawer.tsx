@@ -23,6 +23,8 @@ import { HobbiesForm } from "../forms/HobbiesForm";
 import { RecommendationsForm } from "../forms/RecommendationsForm";
 import { DeclarationForm } from "../forms/DeclarationForm";
 import { PortfolioForm } from "../forms/PortfolioForm";
+import { CustomSectionForm } from "../forms/CustomSectionForm";
+import { findCustomSection } from "../lib/customSections";
 
 interface ResumeEditDrawerProps {
   isOpen: boolean;
@@ -57,9 +59,10 @@ export function ResumeEditDrawer({
 
   if (!isOpen) return null;
 
-  const meta =
-    RESUME_SECTION_METADATA[selectedSectionId] ??
-    RESUME_SECTION_METADATA.personalDetails;
+  const customEntry = findCustomSection(data, selectedSectionId);
+  const meta = customEntry
+    ? { ...RESUME_SECTION_METADATA.personalDetails, title: customEntry.title.trim() || "Untitled section" }
+    : RESUME_SECTION_METADATA[selectedSectionId] ?? RESUME_SECTION_METADATA.personalDetails;
 
   const isPersonalDetails = selectedSectionId === "personalDetails";
 
@@ -73,7 +76,7 @@ export function ResumeEditDrawer({
           )
         : selectedSectionId === "education"
         ? (crmSnapshot.student?.academicQualifications?.length ?? 0) > 0
-        : selectedSectionId === "internships"
+        : selectedSectionId === "employment"
         ? (crmSnapshot.student?.workExperience?.length ?? 0) > 0
         : selectedSectionId === "englishCertificate"
         ? (crmSnapshot.student?.tests?.length ?? 0) > 0
@@ -81,6 +84,7 @@ export function ResumeEditDrawer({
   );
 
   function renderActiveForm() {
+    if (customEntry) return <CustomSectionForm sectionId={customEntry.id} />;
     switch (selectedSectionId) {
       case "personalDetails":
         return <PersonalDetailsForm />;
@@ -88,6 +92,8 @@ export function ResumeEditDrawer({
         return <AboutMeForm />;
       case "education":
         return <EducationForm />;
+      case "employment":
+        return <InternshipsForm kind="employment" />;
       case "internships":
         return <InternshipsForm />;
       case "academicProjects":
@@ -219,7 +225,7 @@ export function ResumeEditDrawer({
         {/* ── Drawer Footer ── */}
         <div className="px-6 py-3.5 border-t border-slate-200/90 bg-slate-50/80 flex items-center justify-between flex-shrink-0">
           <div className="flex items-center gap-3">
-            {!isPersonalDetails && onRemoveSection && (
+            {!isPersonalDetails && selectedSectionId !== "declaration" && onRemoveSection && (
               <button
                 type="button"
                 onClick={() => {

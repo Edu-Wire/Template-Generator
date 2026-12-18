@@ -337,3 +337,16 @@ export function getSampleSnapshotById(studentId: string | null | undefined): Crm
   const sample = SAMPLE_STUDENTS.find((s) => s.id === studentId);
   return sample ? sample.getSnapshot() : null;
 }
+
+
+/**
+ * Sample students are fictional demo data. They are only available outside
+ * production, or when explicitly enabled with NEXT_PUBLIC_ENABLE_SAMPLE_STUDENTS=true.
+ * Production CV workflows must never fall back to them.
+ */
+export function sampleStudentsEnabled(): boolean {
+  return (
+    process.env.NODE_ENV !== "production" ||
+    process.env.NEXT_PUBLIC_ENABLE_SAMPLE_STUDENTS === "true"
+  );
+}

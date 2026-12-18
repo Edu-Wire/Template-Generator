@@ -679,6 +679,16 @@ export function mapCrmToNormalizedStudent(
       : s.tests ?? snapshot.tests;
 
   const englishTest = mapEnglishTest(rawTests);
+  // Every other language test in the CRM (the chosen one is kept as `english`).
+  const isLanguageTestName = (t: CrmTest): boolean => {
+    const name = ((t as { type?: string }).type || (t as { testName?: string }).testName || (t as { name?: string }).name || t.test || "").toLowerCase();
+    return /ielts|toefl|pte|duolingo|english|cambridge|oet|celpip/.test(name);
+  };
+  const otherLanguageTests = (rawTests ?? [])
+    .filter(isLanguageTestName)
+    .map((t) => mapEnglishTest([t]))
+    .filter((t): t is NormalizedEnglishTest => Boolean(t && (t.overallScore || t.subscores || t.trfNumber)))
+    .filter((t) => !(englishTest && t.type === englishTest.type && t.overallScore === englishTest.overallScore && t.testDate === englishTest.testDate));
 
   // 9. Programs: applied first, then shortlisted. A shortlisted entry that is also applied
   // (same id, or same university + course) is listed once, as applied.
@@ -785,6 +795,17 @@ export function mapCrmToNormalizedStudent(
       passportIssueDate: toDateOnly(passport.issueDate) || undefined,
       passportExpiryDate: toDateOnly(passport.expiryDate) || undefined,
       placeOfBirth: placeOfBirth || undefined,
+      cityOfBirth: passport.cityOfBirth?.trim() || undefined,
+      countryOfBirth: passportCountryInfo.country || passport.countryOfBirth?.trim() || undefined,
+      addressLine1: effectiveAddr.address1?.trim() || undefined,
+      addressLine2: effectiveAddr.address2?.trim() || undefined,
+      extraNationalities:
+        nat.extraCitizenships && nat.extraCitizenships.length > 0
+          ? nat.extraCitizenships
+              .map((c) => resolveCountryAndNationality(c).nationality || c.trim())
+              .filter((c) => Boolean(c) && c !== (natInfo.nationality || nat.nationality?.trim()))
+          : undefined,
+      alternateEmail: pd.alternateEmail?.trim() || undefined,
       photoUrl,
       portfolioUrl:
         s.portfolioUrl?.trim() ||
@@ -802,6 +823,7 @@ export function mapCrmToNormalizedStudent(
     workExperience,
     tests: {
       english: englishTest,
+      otherLanguageTests: otherLanguageTests.length > 0 ? otherLanguageTests : undefined,
     },
     applications: {
       all: allPrograms,

@@ -16,6 +16,7 @@
  */
 
 import type { DocumentData } from "@/types";
+import { prepareExportData } from "@/lib/export/prepareExportData";
 import { encodeEmbeddedData, type EmbeddedPdfPayload } from "@/services/pdf/pdfMetadata";
 import { normalizePdfUrl } from "../utils/linkUtils";
 
@@ -40,6 +41,42 @@ export interface PdfNamingOptions {
   customFilename?: string;
   /** Set to false to build the PDF without triggering a browser download (default true). */
   download?: boolean;
+  /**
+   * Embed the structured CV in the PDF metadata so it can be re-imported for editing.
+   * OFF by default: a standard PDF carries no recoverable CV data. When enabled, the
+   * payload is passed through prepareExportData(…, "embed"), so hidden sections and
+   * unprinted sensitive fields are still excluded. The UI must disclose this to the user.
+   */
+  embedEditableData?: boolean;
+}
+
+/**
+ * Document properties for a generated PDF. Pure so it can be unit-tested.
+ * Standard exports contain only title/author/creator; editable exports add the data payload.
+ */
+export function buildPdfProperties(
+  data: DocumentData,
+  filename: string,
+  options?: PdfNamingOptions,
+  now: Date = new Date()
+): { title: string; subject?: string; author: string; keywords: string; creator: string } {
+  const props: { title: string; subject?: string; author: string; keywords: string; creator: string } = {
+    title: filename,
+    author: data.personal?.fullName?.trim() || "Candidate",
+    keywords: "templete-generator,resume,v1",
+    creator: "TempleteGenerator",
+  };
+  if (options?.embedEditableData === true) {
+    const payload: EmbeddedPdfPayload<DocumentData> = {
+      generator: "templete-generator",
+      version: 1,
+      type: options?.documentType || "Resume",
+      timestamp: now.toISOString(),
+      data: prepareExportData(data, "embed"),
+    };
+    props.subject = encodeEmbeddedData(payload);
+  }
+  return props;
 }
 
 /**
@@ -632,21 +669,7 @@ export async function generateDocumentPdf(
 
     // --- 6. Set Metadata & Download ---------------------------------------------
     const filename = buildFilename(data, options);
-    const embeddedPayload: EmbeddedPdfPayload<DocumentData> = {
-      generator: "templete-generator",
-      version: 1,
-      type: options?.documentType || "Resume",
-      timestamp: new Date().toISOString(),
-      data,
-    };
-
-    pdf.setProperties({
-      title: filename,
-      subject: encodeEmbeddedData(embeddedPayload),
-      author: data.personal?.fullName?.trim() || "Candidate",
-      keywords: "templete-generator,resume,v1",
-      creator: "TempleteGenerator",
-    });
+    pdf.setProperties(buildPdfProperties(data, filename, options));
 
     const pdfBase64 = pdf.output("datauristring");
     if (options?.download !== false) pdf.save(filename);

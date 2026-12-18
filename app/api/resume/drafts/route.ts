@@ -13,10 +13,19 @@ import type { ResumeDraftRecord } from "@/features/document-generator/types/draf
 
 export async function GET(req: NextRequest) {
   try {
-    const auth = await requireSession(req);
+    const studentId = req.nextUrl.searchParams.get("studentId")?.trim() || null;
+    const programId = req.nextUrl.searchParams.get("programId")?.trim() || null;
+    const auth = await requireSession(req, { studentId });
     if (auth.response) return auth.response;
     await connectToDatabase();
-    const drafts = await ResumeDraftModel.find(accessibleRecordsFilter(auth.session)).sort({ savedAt: -1 }).limit(50);
+    // Optional scoping by stable ids (never by name); access filter always applies.
+    const scope: Record<string, unknown> = { ...accessibleRecordsFilter(auth.session) };
+    const clauses: Record<string, unknown>[] = [scope];
+    if (studentId) clauses.push({ studentId });
+    if (programId) clauses.push({ programId });
+    const drafts = await ResumeDraftModel.find(clauses.length > 1 ? { $and: clauses } : scope)
+      .sort({ savedAt: -1 })
+      .limit(50);
     return NextResponse.json({ success: true, drafts });
   } catch (err: unknown) {
     console.error("[api] request failed:", err);
@@ -31,11 +40,10 @@ export async function POST(req: NextRequest) {
     if (auth.response) return auth.response;
     await connectToDatabase();
 
-    const id =
-      body.id ||
-      `resume-${(body.studentName || "student")
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, "-")}-${Date.now()}`;
+    if (!body || typeof body !== "object" || !body.data) {
+      return NextResponse.json({ success: false, error: "Invalid draft payload." }, { status: 400 });
+    }
+    const id = body.id || `resume-${crypto.randomUUID()}`;
 
     // Overwriting an existing draft requires access to it.
     const existing = await ResumeDraftModel.findOne({ id }).select("studentId createdBy").lean();

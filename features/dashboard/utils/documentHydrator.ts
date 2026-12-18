@@ -1,3 +1,4 @@
+import { formatCertificateSectionText } from "@/lib/export/cvSectionText";
 import { isSampleStudentId, getSampleSnapshotById } from "@/lib/sampleStudents";
 import { createEmptyDocumentData } from "@/features/document-generator/utils/documentDefaults";
 import type { DocumentData } from "@/types";
@@ -335,13 +336,15 @@ export function hydrateDocumentFromSnapshot(
         ? `${qualTitle}\n${qualInst} [ ${qualYear} ]${qualScore ? `\nFinal grade: ${qualScore}` : ""}`
         : "";
 
-    const workExperienceContent =
-      resumeStudent?.internships && resumeStudent.internships.length > 0
-        ? resumeStudent.internships
+    const formatExperience = (
+      list: Array<{ role?: string; company?: string; startDate?: string; endDate?: string; currentlyWorking?: boolean; description?: string }> | undefined
+    ) =>
+      list && list.length > 0
+        ? list
             .map((exp) => {
               const lines = [
                 exp.role || "Role",
-                `${exp.company || ""} [ ${exp.startDate || ""} – ${exp.endDate || ""} ]`,
+                `${exp.company || ""} [ ${exp.startDate || ""} – ${exp.endDate || (exp.currentlyWorking && exp.startDate ? "Present" : "")} ]`,
               ];
               if (exp.description) {
                 const b = parseDescriptionToBullets(exp.description);
@@ -351,6 +354,10 @@ export function hydrateDocumentFromSnapshot(
             })
             .join("\n\n")
         : "";
+
+    // CRM work history is professional employment; internships are a separate section.
+    const workExperienceContent = formatExperience(resumeStudent?.employment);
+    const internshipsContent = formatExperience(resumeStudent?.internships);
 
     const languageSkillsContent = (() => {
       const parts: string[] = [];
@@ -377,35 +384,7 @@ export function hydrateDocumentFromSnapshot(
       return parts.join("\n");
     })();
 
-    const englishCertContent = (() => {
-      const cert = resumeStudent?.englishCertificate;
-      if (!cert || (!cert.examName && !cert.score && !cert.listening && !cert.trfNumber)) {
-        return "";
-      }
-      const exam = cert.examName || "IELTS";
-      const isIelts = exam.toUpperCase().includes("IELTS");
-      const bullets: string[] = [];
-      if (cert.listening) bullets.push(`• Listening - ${cert.listening}`);
-      if (cert.reading) bullets.push(`• Reading - ${cert.reading}`);
-      if (cert.writing) bullets.push(`• Writing - ${cert.writing}`);
-      if (cert.speaking) bullets.push(`• Speaking - ${cert.speaking}`);
-      if (cert.score) bullets.push(`• Overall Band Score - ${cert.score}`);
-      if (cert.dateTaken) {
-        const d = cert.dateTaken.includes("-")
-          ? cert.dateTaken.split("-").reverse().join("/")
-          : cert.dateTaken;
-        bullets.push(`• Issue Date - ${d}`);
-      }
-      if (cert.trfNumber) {
-        bullets.push(`• Test Report Form Number - ${cert.trfNumber}`);
-      }
-      const lines = [
-        isIelts ? "International English Language Testing System" : exam,
-        ...(isIelts ? ["Test Report Form"] : []),
-        ...bullets,
-      ];
-      return lines.join("\n");
-    })();
+    const englishCertContent = formatCertificateSectionText(resumeStudent?.englishCertificate, resumeStudent?.languageExams);
 
     const hobbiesContent =
       resumeStudent?.hobbies && resumeStudent.hobbies.length > 0
@@ -444,9 +423,9 @@ export function hydrateDocumentFromSnapshot(
       {
         heading: "WORK EXPERIENCE",
         content: workExperienceContent,
-      ...(achievementsContent ? [{ heading: "ACHIEVEMENTS & AWARDS", content: achievementsContent }] : []),
-
       },
+      ...(internshipsContent ? [{ heading: "INTERNSHIPS", content: internshipsContent }] : []),
+      ...(achievementsContent ? [{ heading: "ACHIEVEMENTS & AWARDS", content: achievementsContent }] : []),
       {
         heading: "LANGUAGE SKILLS",
         content: languageSkillsContent,
@@ -467,12 +446,11 @@ export function hydrateDocumentFromSnapshot(
         heading: "HOBBIES AND INTERESTS",
         content: hobbiesContent,
       },
-      {
-        heading: "DECLARATION",
-        content:
-          resumeStudent?.declaration ||
-          "I hereby declare that the above furnished details are true to the best of my knowledge and belief.",
-      },
+      // Declarations are never invented: only a declaration the user/CRM
+      // actually provided is included.
+      ...(resumeStudent?.declaration?.trim()
+        ? [{ heading: "DECLARATION", content: resumeStudent.declaration }]
+        : []),
     ];
 
     const totalWords = sections.reduce(

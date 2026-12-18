@@ -7,7 +7,16 @@ import { useDocumentState } from "../hooks/useDocumentState";
 import { testStudentData } from "../utils/testStudentData";
 import type { ResumeDraftRecord } from "../types/draft";
 import { ResumeDraftsModal } from "./ResumeDraftsModal";
-import { getAllResumeDrafts, saveResumeDraft } from "../lib/resumeDraftStorage";
+import {
+  createSwitchGate,
+  pickDraftForApplication,
+  runApplicationSwitch,
+  type SaveFailureChoice,
+} from "../lib/applicationSwitch";
+import { findLocalDraftsForStudent, getAllResumeDrafts, saveResumeDraftVerified } from "../lib/resumeDraftStorage";
+import { applyCrmRefresh, captureCrmBaseline, planCrmRefresh, type ConflictResolution, type RefreshPlan } from "../lib/crmRefresh";
+import { CrmRefreshDialog } from "./CrmRefreshDialog";
+import { findCustomSection } from "../lib/customSections";
 import { usePdfGenerator } from "../hooks/usePdfGenerator";
 import { useGlobalStudent } from "@/lib/context/GlobalStudentContext";
 import { mapCrmToNormalizedStudent, mapNormalizedToResume } from "@/services/normalization";
@@ -25,6 +34,9 @@ import { ResumeWorkspaceHeader } from "./ResumeWorkspaceHeader";
 import { ResumeSectionSidebar, RESUME_SECTION_METADATA } from "./ResumeSectionSidebar";
 import { ResumeSectionEditor } from "./ResumeSectionEditor";
 import { ResumeDocumentWorkspace } from "./ResumeDocumentWorkspace";
+import { ResumeThreePanelWorkspace } from "./ResumeThreePanelWorkspace";
+import { prepareExportData } from "@/lib/export/prepareExportData";
+import { buildFlatSectionsFromCv } from "@/features/dashboard/utils/documentStudioSync";
 import { ResumeEditDrawer } from "./ResumeEditDrawer";
 import { AddContentModal } from "./AddContentModal";
 import { RearrangeSectionsModal } from "./RearrangeSectionsModal";
@@ -38,6 +50,8 @@ import { StudentSelectModal } from "@/features/sop-generator/components/StudentS
 import { PreviewScaler } from "../preview/PreviewScaler";
 import { EuropassTemplate } from "@/templates/europass/EuropassTemplate";
 import { syncFinalizedPdf } from "@/lib/export/syncFinalizedPdf";
+import { resolveSimpleTheme } from "@/templates/simple/themes";
+import type { CvThemeId } from "@/types";
 
 /**
  * Inner shell — rendered inside DocumentProvider so it can read and update context.
@@ -46,9 +60,10 @@ function GeneratorLayout() {
   const {
     data,
     loadStudent,
+    setMeta,
     reset,
-    setPersonal,
     addEducation,
+    addEmployment,
     addInternship,
     addAcademicProject,
     addCertification,
@@ -60,6 +75,7 @@ function GeneratorLayout() {
     addSkill,
     addHobby,
     addRecommendation,
+    deleteSection,
   } = useDocumentState();
   const {
     selectedStudentData,
@@ -72,25 +88,64 @@ function GeneratorLayout() {
     setLastLoadedStudentId,
   } = useGlobalStudent();
 
+  // ── CV layout (Europass | Simple) ───────────────────────────────────────────
+  // A presentation choice that travels with the document (`meta.template`). The ref remembers the
+  // counsellor's choice so a CRM load / application switch keeps the layout while the CONTENT is
+  // still replaced; restoring a saved draft adopts that draft's own layout.
+  const templatePrefRef = useRef<"europass" | "simple">("europass");
+  const themePrefRef = useRef<CvThemeId>("classic");
+  const withTemplatePref = (meta: NonNullable<typeof data.meta>) =>
+    templatePrefRef.current === "simple"
+      ? { ...meta, template: "simple" as const, theme: themePrefRef.current !== "classic" ? themePrefRef.current : undefined }
+      : meta;
+  const cvTemplate: "europass" | "simple" = data.meta?.template === "simple" ? "simple" : "europass";
+  function handleCvTemplateChange(next: "europass" | "simple") {
+    templatePrefRef.current = next;
+    setMeta({ template: next === "simple" ? "simple" : undefined });
+  }
+  const cvTheme: CvThemeId = resolveSimpleTheme(data.meta?.theme).id;
+  function handleCvThemeChange(next: CvThemeId) {
+    themePrefRef.current = next;
+    setMeta({ theme: next === "classic" ? undefined : next });
+  }
+  // `/resume-builder?template=simple` (the dashboard's "Simple CV" card) starts in the simple layout.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("template") === "simple") {
+      templatePrefRef.current = "simple";
+      queueMicrotask(() => setMeta({ template: "simple" }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // ── Active Section Selection in Resume Structure ───────────────────────────
   const [selectedSectionId, setSelectedSectionId] = useState<string>("personalDetails");
 
   // ── Draft management state (initialized lazily to avoid setState in effect) ──
-  const [draftCount, setDraftCount] = useState<number>(() => {
-    if (typeof window === "undefined") return 0;
-    return getAllResumeDrafts().length;
-  });
+  // Starts at 0 on server and client; the real count is read from storage after hydration.
+  const [draftCount, setDraftCount] = useState<number>(0);
+  useEffect(() => {
+    queueMicrotask(() => setDraftCount(getAllResumeDrafts().length));
+  }, []);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [activeDraftStudentName, setActiveDraftStudentName] = useState<string | null>(null);
+  const [activeDraftScope, setActiveDraftScope] = useState<{ studentId: string | null; programId: string | null }>({
+    studentId: null,
+    programId: null,
+  });
   const [draftsModalOpen, setDraftsModalOpen] = useState(false);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [savedNoticeText, setSavedNoticeText] = useState<string | null>(null);
+  // Persistent save status for the header button (the notice above disappears after a few seconds).
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
   // ── Modals state ───────────────────────────────────────────────────────────
   const [studentSelectOpen, setStudentSelectOpen] = useState(false);
   const [studentDetailsOpen, setStudentDetailsOpen] = useState(false);
   const [devToolsOpen, setDevToolsOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  // Manual CV without CRM: opens the workspace with empty fields (no placeholder data).
+  const [manualStarted, setManualStarted] = useState(false);
 
   // ── Document-First Modals and Drawers state ──────────────────────────────
   const [isEditDrawerOpen, setIsEditDrawerOpen] = useState(false);
@@ -101,7 +156,7 @@ function GeneratorLayout() {
   // ── Collapsible sidebars & responsive layout state ─────────────────────────
   const [isContextOpen, setIsContextOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [viewMode, setViewMode] = useState<"edit" | "preview" | "split" | "editor">("edit");
+  const [viewMode, setViewMode] = useState<"edit" | "preview" | "split" | "editor">("split");
 
   // ── Application Target is read & synced directly from GlobalStudentContext ──
 
@@ -182,7 +237,8 @@ function GeneratorLayout() {
   }, [data.skills]);
 
   const availableInternships = useMemo(() => {
-    return (data.internships ?? [])
+    // Alignment evidence covers professional employment and internships alike.
+    return [...(data.employment ?? []), ...(data.internships ?? [])]
       .filter((i): i is typeof i & { role: string } => Boolean(i.role && i.role.trim()))
       .map((i) => ({
         id: i.id,
@@ -190,7 +246,7 @@ function GeneratorLayout() {
         organization: i.company,
         description: i.description,
       }));
-  }, [data.internships]);
+  }, [data.employment, data.internships]);
 
   // ── Academic Alignment Hook (Non-blocking Informational Engine) ───────────
   const {
@@ -218,6 +274,7 @@ function GeneratorLayout() {
 
   const REPEATABLE_SECTION_IDS = [
     "education",
+    "employment",
     "internships",
     "academicProjects",
     "certifications",
@@ -253,6 +310,9 @@ function GeneratorLayout() {
     switch (secId) {
       case "education":
         addEducation();
+        break;
+      case "employment":
+        addEmployment();
         break;
       case "internships":
         addInternship();
@@ -290,6 +350,7 @@ function GeneratorLayout() {
     }
   }, [
     addEducation,
+    addEmployment,
     addInternship,
     addAcademicProject,
     addCertification,
@@ -304,6 +365,14 @@ function GeneratorLayout() {
   ]);
 
   const handleRemoveSection = useCallback((secId: string) => {
+    const customEntry = findCustomSection(data, secId);
+    if (customEntry) {
+      deleteSection(customEntry.id);
+      setSelectedSectionId("personalDetails");
+      setSavedNoticeText(`✓ Removed ${customEntry.title} from resume.`);
+      setTimeout(() => setSavedNoticeText(null), 3000);
+      return;
+    }
     switch (secId) {
       case "aboutMe":
         loadStudent({ ...data, aboutMe: "" });
@@ -327,7 +396,7 @@ function GeneratorLayout() {
     }
     setSavedNoticeText(`✓ Removed ${secId} from resume.`);
     setTimeout(() => setSavedNoticeText(null), 3000);
-  }, [data, loadStudent]);
+  }, [data, loadStudent, deleteSection]);
 
   // ── React to global student selection ──────────────────────────────────────
   useEffect(() => {
@@ -361,7 +430,24 @@ function GeneratorLayout() {
       const { student, target } = mapNormalizedToResume(normalized);
 
       queueMicrotask(() => {
-        loadStudent(student);
+        editorEpochRef.current++;
+        switchGateRef.current.invalidate();
+        if (switchPromptResolveRef.current) {
+          const resolve = switchPromptResolveRef.current;
+          switchPromptResolveRef.current = null;
+          setSwitchPrompt(null);
+          resolve("stay");
+        }
+        // Remember the CRM values this CV was generated from, so a later "Refresh from CRM"
+        // can tell counsellor edits apart from untouched CRM fields.
+        loadStudent({
+          ...student,
+          meta: withTemplatePref({
+            ...student.meta,
+            crmBaseline: captureCrmBaseline(student),
+            crmSyncedAt: new Date().toISOString(),
+          }),
+        });
 
         if (target && Object.keys(target).length > 0) {
           setApplicationTarget(target);
@@ -379,6 +465,14 @@ function GeneratorLayout() {
 
         setActiveDraftId(null);
         setActiveDraftStudentName(null);
+        setActiveDraftScope({
+          studentId: selectedStudentId,
+          programId: normalized.applications.activeProgramId || normalized.applications.all[0]?.id || null,
+        });
+        // The freshly loaded CRM CV is the clean baseline for unsaved-change detection.
+        setTimeout(() => {
+          lastSavedJsonRef.current = JSON.stringify(dataRef.current);
+        }, 400);
       });
     } else if (!selectedStudentId && lastLoadedStudentId !== null) {
       queueMicrotask(() => {
@@ -392,27 +486,97 @@ function GeneratorLayout() {
     }
   }, [selectedStudentData, selectedStudentId, lastLoadedStudentId, setLastLoadedStudentId, loadStudent, setApplicationTarget]);
 
-  // Handle program switching when student has multiple programs
-  const handleProgramChange = useCallback(
-    (programId: string) => {
-      if (!currentSnapshot) return;
-      setSelectedProgramId(programId);
+  // ── Application (programme) switching ─────────────────────────────────────
+  // Saves the application being left (verified), then restores the destination's own draft or
+  // starts a fresh CV from the CRM baseline. Nothing is carried between applications.
+  const switchGateRef = useRef(createSwitchGate());
+  const editorEpochRef = useRef(0);
+  const markCleanRef = useRef(false);
+  const switchPromptResolveRef = useRef<((c: SaveFailureChoice) => void) | null>(null);
+  const [switchPrompt, setSwitchPrompt] = useState<{ error?: string } | null>(null);
 
-      const updatedNormalized = mapCrmToNormalizedStudent(currentSnapshot, {
-        source: "senior-crm-api",
-        activeProgramId: programId,
+  function resolveSwitchPrompt(choice: SaveFailureChoice) {
+    const resolve = switchPromptResolveRef.current;
+    switchPromptResolveRef.current = null;
+    setSwitchPrompt(null);
+    resolve?.(choice);
+  }
+
+  async function loadDestinationDrafts(studentId: string): Promise<ResumeDraftRecord[]> {
+    const byId = new Map<string, ResumeDraftRecord>();
+    for (const d of findLocalDraftsForStudent(studentId)) byId.set(d.id, d);
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4000);
+      const res = await fetch(`/api/resume/drafts?studentId=${encodeURIComponent(studentId)}`, {
+        cache: "no-store",
+        signal: ctrl.signal,
       });
-      const { target: newTarget } = mapNormalizedToResume(updatedNormalized);
-
-      if (newTarget) {
-        setApplicationTarget((prev) => ({ ...prev, ...newTarget }));
+      clearTimeout(timer);
+      const json = res.ok ? await res.json() : null;
+      if (json?.success) {
+        for (const d of json.drafts as ResumeDraftRecord[]) {
+          const prev = byId.get(d.id);
+          if (!prev || new Date(d.savedAt) > new Date(prev.savedAt)) byId.set(d.id, d);
+        }
       }
-    },
-    [currentSnapshot]
-  );
+    } catch {
+      /* offline: local drafts only */
+    }
+    return [...byId.values()];
+  }
+
+  async function handleProgramChange(programId: string) {
+    const snapshot = currentSnapshot;
+    const studentId = selectedStudentId;
+    if (!snapshot || !studentId) return;
+    const nextProgram = programId || null;
+    if ((selectedProgramId || null) === nextProgram) return;
+
+    const token = switchGateRef.current.begin();
+    const outcome = await runApplicationSwitch<ResumeDraftRecord>({
+      isDirty: () =>
+        lastSavedJsonRef.current !== null && JSON.stringify(dataRef.current) !== lastSavedJsonRef.current,
+      save: () => saveDraftRef.current({ silent: true }),
+      onSaveFailed: (error) =>
+        new Promise<SaveFailureChoice>((resolve) => {
+          switchPromptResolveRef.current = resolve;
+          setSwitchPrompt({ error });
+        }),
+      findDestinationDraft: async () => pickDraftForApplication(await loadDestinationDrafts(studentId), studentId, nextProgram),
+      restore: (draft) => {
+        setSelectedProgramId(programId);
+        handleRestoreDraft(draft);
+      },
+      initFresh: () => {
+        const normalized = mapCrmToNormalizedStudent(snapshot, { source: "senior-crm-api", activeProgramId: programId });
+        const { student, target } = mapNormalizedToResume(normalized);
+        editorEpochRef.current++;
+        markCleanRef.current = true;
+        loadStudent({
+          ...student,
+          meta: withTemplatePref({ ...student.meta, crmBaseline: captureCrmBaseline(student), crmSyncedAt: new Date().toISOString() }),
+        });
+        setSelectedProgramId(programId);
+        setApplicationTarget(target && Object.keys(target).length > 0 ? target : {});
+        setActiveDraftId(null);
+        setActiveDraftStudentName(null);
+        setActiveDraftScope({ studentId, programId: nextProgram });
+        setSavedNoticeText("✓ New CV started for this application from the CRM. The previous application is saved separately.");
+        setTimeout(() => setSavedNoticeText(null), 5000);
+      },
+      isCurrent: () => switchGateRef.current.isCurrent(token) && selectedStudentIdRef.current === studentId,
+    });
+    if (outcome.status === "stayed") {
+      setSavedNoticeText("⚠️ Stayed on the current application; your changes are unchanged.");
+      setTimeout(() => setSavedNoticeText(null), 5000);
+    }
+  }
 
   // Clear student
   const handleClearStudent = useCallback(() => {
+    editorEpochRef.current++;
+    switchGateRef.current.invalidate();
     reset();
     clearGlobalStudent();
     setLastLoadedStudentId(null);
@@ -421,68 +585,262 @@ function GeneratorLayout() {
     setSelectedProgramId("");
     setActiveDraftId(null);
     setActiveDraftStudentName(null);
+    setManualStarted(false);
     setSavedNoticeText("✓ Cleared student profile.");
     setTimeout(() => setSavedNoticeText(null), 3000);
   }, [reset, clearGlobalStudent, setLastLoadedStudentId]);
 
+  // ── Existing drafts for the selected student/application ──────────────────
+  // The CRM-populated CV opens immediately; if saved CVs exist for this student (matched by
+  // stable ids, never by name) a prompt offers to continue one instead.
+  const [existingDrafts, setExistingDrafts] = useState<ResumeDraftRecord[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    const studentId = selectedStudentId;
+    if (!studentId || studentId.startsWith("sample-")) {
+      queueMicrotask(() => !cancelled && setExistingDrafts([]));
+      return;
+    }
+    const merge = (local: ResumeDraftRecord[], remote: ResumeDraftRecord[]) => {
+      const byId = new Map<string, ResumeDraftRecord>();
+      for (const d of [...remote, ...local]) {
+        const prev = byId.get(d.id);
+        if (!prev || new Date(d.savedAt) > new Date(prev.savedAt)) byId.set(d.id, d);
+      }
+      return [...byId.values()]
+        .filter((d) => d.studentId === studentId)
+        .sort((a, b) => new Date(b.savedAt).getTime() - new Date(a.savedAt).getTime());
+    };
+    const local = findLocalDraftsForStudent(studentId);
+    queueMicrotask(() => !cancelled && setExistingDrafts(merge(local, [])));
+    fetch(`/api/resume/drafts?studentId=${encodeURIComponent(studentId)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (cancelled || !json?.success) return;
+        setExistingDrafts(merge(local, json.drafts as ResumeDraftRecord[]));
+      })
+      .catch(() => {
+        /* offline: local drafts only */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedStudentId]);
+
+  // ── Refresh from CRM ───────────────────────────────────────────────────────
+  const dataRef = useRef(data);
+  const selectedStudentIdRef = useRef(selectedStudentId);
+  const refreshAbortRef = useRef<AbortController | null>(null);
+  const [isRefreshingCrm, setIsRefreshingCrm] = useState(false);
+  const [pendingRefresh, setPendingRefresh] = useState<{
+    plan: RefreshPlan;
+    latest: import("@/types").DocumentData;
+  } | null>(null);
+
+  const notify = useCallback((text: string, ms = 4000) => {
+    setSavedNoticeText(text);
+    setTimeout(() => setSavedNoticeText(null), ms);
+  }, []);
+
+  async function handleRefreshFromCrm() {
+    const requestedId = selectedStudentId;
+    if (!requestedId) return;
+    refreshAbortRef.current?.abort();
+    const controller = new AbortController();
+    refreshAbortRef.current = controller;
+    setIsRefreshingCrm(true);
+    try {
+      const res = await fetch(`/api/student/${encodeURIComponent(requestedId)}`, {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      const json = await res.json();
+      // Ignore the response if the counsellor switched student while it was in flight.
+      if (selectedStudentIdRef.current !== requestedId) return;
+      if (!res.ok || !json.success) {
+        notify(`⚠️ Could not refresh from CRM: ${json.error?.message ?? `HTTP ${res.status}`}. Your CV is unchanged — try again.`, 8000);
+        return;
+      }
+      const snapshot = json.data as CrmSnapshot;
+      const returnedId = (snapshot.student as { _id?: string } | undefined)?._id;
+      if (returnedId && returnedId.toLowerCase() !== requestedId.toLowerCase()) {
+        notify("⚠️ The CRM returned a different student. Nothing was changed.", 8000);
+        return;
+      }
+      const normalized = mapCrmToNormalizedStudent(snapshot, {
+        source: "senior-crm-api",
+        activeProgramId: selectedProgramId || undefined,
+      });
+      const { student: latest } = mapNormalizedToResume(normalized);
+      const plan = planCrmRefresh(dataRef.current, latest);
+      if (plan.isUpToDate) {
+        notify("✓ Already up to date with the CRM.");
+      } else if (plan.conflicts.length > 0) {
+        setPendingRefresh({ plan, latest });
+      } else {
+        loadStudent(applyCrmRefresh(dataRef.current, latest, plan));
+        setCurrentSnapshot(snapshot);
+        notify(`✓ CRM refreshed: ${plan.autoUpdates.length + plan.newEntries.length} update(s) applied.`);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      notify("⚠️ Network error refreshing from CRM. Your CV is unchanged — try again.", 8000);
+    } finally {
+      if (refreshAbortRef.current === controller) setIsRefreshingCrm(false);
+    }
+  }
+
+  function handleApplyRefresh(resolutions: Record<string, ConflictResolution>) {
+    if (!pendingRefresh) return;
+    // Re-plan against the current CV: edits made while the dialog was open are respected.
+    const plan = planCrmRefresh(dataRef.current, pendingRefresh.latest);
+    loadStudent(applyCrmRefresh(dataRef.current, pendingRefresh.latest, plan, resolutions));
+    setPendingRefresh(null);
+    notify("✓ CRM changes applied. Your edits were kept unless you chose the CRM value.");
+  }
+
+  // ── Autosave & unsaved-changes protection ──────────────────────────────────
+  // Autosave runs only for a draft the counsellor already saved or restored, so merely opening a
+  // student never creates drafts. It waits for server confirmation like a manual save.
+  const lastSavedJsonRef = useRef<string | null>(null);
+  const saveDraftRef = useRef<(opts?: { silent?: boolean }) => Promise<{ ok: boolean; error?: string }>>(async () => ({ ok: true }));
+  // Keep the latest values reachable from async callbacks without re-subscribing effects.
+  useEffect(() => {
+    dataRef.current = data;
+    selectedStudentIdRef.current = selectedStudentId;
+    saveDraftRef.current = handleSaveDraft;
+    if (markCleanRef.current) {
+      // A fresh CV was just initialised: that state is the "saved" baseline for dirty checks.
+      lastSavedJsonRef.current = JSON.stringify(data);
+      markCleanRef.current = false;
+    }
+  });
+
+  useEffect(() => {
+    if (!activeDraftId) return;
+    if (JSON.stringify(data) === lastSavedJsonRef.current) return;
+    const timer = setTimeout(() => {
+      void saveDraftRef.current({ silent: true });
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [data, activeDraftId]);
+
+  useEffect(() => {
+    if (!activeDraftId) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (JSON.stringify(dataRef.current) !== lastSavedJsonRef.current) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [activeDraftId]);
+
+  // Header save status: "saved" only while the current CV equals the last confirmed server save.
+  const currentJson = useMemo(() => JSON.stringify(data), [data]);
+  const saveStatus: "saving" | "saved" | "unsaved" | "unsaved-new" = isSavingDraft
+    ? "saving"
+    : activeDraftId === null
+    ? "unsaved-new"
+    : savedSnapshot === currentJson
+    ? "saved"
+    : "unsaved";
+
   // ── Draft Actions ──────────────────────────────────────────────────────────
-  function handleSaveDraft() {
+  async function handleSaveDraft(opts?: { silent?: boolean }): Promise<{ ok: boolean; error?: string }> {
+    const silent = opts?.silent === true;
+    const epoch = editorEpochRef.current;
+    const savedJson = JSON.stringify(dataRef.current);
     setIsSavingDraft(true);
     try {
       const studentName = data.personal?.fullName?.trim() || "Unnamed Student";
-      const targetUni = applicationTarget.universityName || undefined;
-      const targetCourse = applicationTarget.intendedCourse || undefined;
-      const destCountry = applicationTarget.destinationCountry || undefined;
 
-      const isDifferentStudent =
-        Boolean(activeDraftStudentName) &&
-        activeDraftStudentName?.toLowerCase() !== studentName.toLowerCase();
+      // Reuse the active draft only if it belongs to the same CRM student + application.
+      // Identity is by stable ids, never by name (two students can share a name).
+      // A restored draft with no student selected keeps its own stored scope.
+      const sameScope =
+        activeDraftId !== null &&
+        (selectedStudentId === null ||
+          (activeDraftScope.studentId === selectedStudentId &&
+            activeDraftScope.programId === (selectedProgramId || null)));
+      const scopeStudentId = selectedStudentId ?? activeDraftScope.studentId;
+      const scopeProgramId = selectedStudentId ? selectedProgramId || null : activeDraftScope.programId;
 
-      const targetDraftId = isDifferentStudent ? undefined : (activeDraftId || undefined);
-
-      const saved = saveResumeDraft({
-        id: targetDraftId,
-        studentId: selectedStudentId ?? undefined,
-        programId: selectedProgramId || undefined,
+      const result = await saveResumeDraftVerified({
+        id: sameScope ? activeDraftId ?? undefined : undefined,
+        studentId: scopeStudentId ?? undefined,
+        programId: scopeProgramId ?? undefined,
         studentName,
-        targetUniversity: targetUni,
-        intendedCourse: targetCourse,
-        destinationCountry: destCountry,
-        data,
+        targetUniversity: applicationTarget.universityName || undefined,
+        intendedCourse: applicationTarget.intendedCourse || undefined,
+        destinationCountry: applicationTarget.destinationCountry || undefined,
+        origin: scopeStudentId ? "CRM" : "MANUAL",
+        data: dataRef.current,
         applicationTarget,
       });
 
-      setActiveDraftId(saved.id);
-      setActiveDraftStudentName(studentName);
       setDraftCount(getAllResumeDrafts().length);
+      // The save itself stands, but a late response must not rebind the editor if it was
+      // switched to another application / student / draft while the request was in flight.
+      if (epoch !== editorEpochRef.current) {
+        return { ok: result.serverStatus === "saved", error: result.error };
+      }
+      setActiveDraftId(result.record.id);
+      setActiveDraftStudentName(studentName);
+      setActiveDraftScope({ studentId: scopeStudentId ?? null, programId: scopeProgramId ?? null });
 
-      const timeStr = new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-      setSavedNoticeText(`✓ Resume saved at ${timeStr}`);
-      setTimeout(() => setSavedNoticeText(null), 3500);
+      if (result.serverStatus === "saved") {
+        lastSavedJsonRef.current = savedJson;
+        const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        setSavedSnapshot(savedJson);
+        setLastSavedAt(timeStr);
+        setSavedNoticeText(silent ? `✓ Autosaved at ${timeStr}` : `✓ Resume saved at ${timeStr}`);
+        setTimeout(() => setSavedNoticeText(null), 3500);
+        return { ok: true };
+      } else {
+        // Local copy exists but the server write was not confirmed — never claim "saved".
+        setSavedNoticeText(`⚠️ Not saved to server (${result.error ?? "unknown error"}). Kept locally — click Save Draft to retry.`);
+        setTimeout(() => setSavedNoticeText(null), 8000);
+        return { ok: false, error: result.error ?? "unknown error" };
+      }
     } catch (err) {
       console.error("[Resume Save Draft Error]:", err);
-      setSavedNoticeText("⚠️ Failed to save resume draft locally.");
-      setTimeout(() => setSavedNoticeText(null), 4000);
+      setSavedNoticeText("⚠️ Failed to save resume draft.");
+      setTimeout(() => setSavedNoticeText(null), 5000);
+      return { ok: false, error: err instanceof Error ? err.message : "save failed" };
     } finally {
       setIsSavingDraft(false);
     }
   }
 
   function handleRestoreDraft(draft: ResumeDraftRecord) {
+    editorEpochRef.current++;
+    templatePrefRef.current = draft.data.meta?.template === "simple" ? "simple" : "europass";
+    themePrefRef.current = resolveSimpleTheme(draft.data.meta?.theme).id;
     loadStudent(draft.data);
+    if (draft.studentId && draft.studentId === selectedStudentId) {
+      setSelectedProgramId(draft.programId ?? "");
+    }
+    lastSavedJsonRef.current = JSON.stringify(draft.data);
+    setSavedSnapshot(JSON.stringify(draft.data));
+    setLastSavedAt(null);
     if (draft.applicationTarget) {
       setApplicationTarget(draft.applicationTarget);
     }
     setActiveDraftId(draft.id);
     setActiveDraftStudentName(draft.studentName);
+    setActiveDraftScope({ studentId: draft.studentId ?? null, programId: draft.programId ?? null });
     setSavedNoticeText(`✓ Restored draft for "${draft.studentName}".`);
     setTimeout(() => setSavedNoticeText(null), 3500);
   }
 
   function handleNewResume() {
+    editorEpochRef.current++;
+    templatePrefRef.current = "europass";
+    themePrefRef.current = "classic";
+    switchGateRef.current.invalidate();
     reset();
     clearGlobalStudent();
     lastLoadedStudentIdRef.current = null;
@@ -491,11 +849,13 @@ function GeneratorLayout() {
     setSelectedProgramId("");
     setActiveDraftId(null);
     setActiveDraftStudentName(null);
+    setManualStarted(false);
     setSavedNoticeText("✓ Started fresh blank resume.");
     setTimeout(() => setSavedNoticeText(null), 3000);
   }
 
   function handleImportApplied(importedData: import("@/types").DocumentData) {
+    editorEpochRef.current++;
     loadStudent(importedData);
     setActiveDraftId(null);
     setActiveDraftStudentName(importedData.personal?.fullName?.trim() || null);
@@ -507,11 +867,12 @@ function GeneratorLayout() {
   const { status: pdfStatus, errorMessage: pdfErrorMessage, generate } = usePdfGenerator();
   const isGeneratingPdf = pdfStatus === "generating";
 
-  async function handleGeneratePdf() {
-    const result = await generate(data, {
+  async function handleGeneratePdf(opts?: { embedEditableData?: boolean }) {
+    const result = await generate(prepareExportData(data, "pdf"), {
       country: applicationTarget.destinationCountry,
       year: new Date().getFullYear(),
       documentType: "Resume",
+      embedEditableData: opts?.embedEditableData === true,
     });
 
     if (result?.success && result?.pdfBase64 && typeof window !== "undefined") {
@@ -520,6 +881,38 @@ function GeneratorLayout() {
       const outcome = await syncFinalizedPdf(docId, result.pdfBase64, result.filename);
       setSavedNoticeText(outcome.status === "finalized" ? outcome.message : `⚠ ${outcome.message}`);
       setTimeout(() => setSavedNoticeText(null), outcome.status === "finalized" ? 4000 : 8000);
+    }
+  }
+
+  async function handleDownloadDocx() {
+    try {
+      const prepared = prepareExportData(data, "docx");
+      const name = prepared.personal?.fullName?.trim() || "";
+      const res = await fetch("/api/export/docx", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: cvTemplate === "simple" ? "CV" : "Europass CV",
+          studentName: name,
+          studentId: selectedStudentId || undefined,
+          documentType: "CV",
+          cvData: prepared,
+          sections: buildFlatSectionsFromCv(prepared).map((s) => ({ title: s.heading, content: s.content })),
+        }),
+      });
+      if (!res.ok) throw new Error(`Export failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(name || "Candidate").replace(/[^\p{L}\p{N}]+/gu, "_")}_CV.docx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify("✓ Word document downloaded.");
+    } catch (err) {
+      notify(`⚠️ Could not generate the Word document (${err instanceof Error ? err.message : "error"}).`, 8000);
     }
   }
 
@@ -542,6 +935,7 @@ function GeneratorLayout() {
     if (isPersonalFilled) filled++;
     if (isAboutMeFilled) filled++;
     if ((data.education ?? []).length > 0) filled++;
+    if ((data.employment ?? []).length > 0) filled++;
     if ((data.internships ?? []).length > 0) filled++;
     if ((data.academicProjects ?? []).length > 0) filled++;
     if ((data.certifications ?? []).length > 0) filled++;
@@ -573,7 +967,7 @@ function GeneratorLayout() {
     return parts.join(" · ");
   }, [applicationTarget]);
 
-  const isStudentActive = Boolean(studentFullName || currentSnapshot);
+  const isStudentActive = Boolean(studentFullName || currentSnapshot || manualStarted);
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-slate-100">
@@ -601,18 +995,35 @@ function GeneratorLayout() {
         totalSectionsCount={totalCount}
         activeSectionsCount={filledCount}
         isSavingDraft={isSavingDraft}
+        saveStatus={saveStatus}
+        lastSavedAt={lastSavedAt}
         savedNoticeText={savedNoticeText}
         onSaveDraft={handleSaveDraft}
         onOpenDrafts={() => setDraftsModalOpen(true)}
+        onRefreshFromCrm={
+          selectedStudentId && !selectedStudentId.startsWith("sample-") ? handleRefreshFromCrm : undefined
+        }
+        isRefreshingCrm={isRefreshingCrm}
         draftCount={draftCount}
         onNewResume={handleNewResume}
         onOpenRawData={() => setStudentDetailsOpen(true)}
         onOpenDevTools={() => setDevToolsOpen(true)}
-        onGeneratePdf={handleGeneratePdf}
+        onGeneratePdf={() => handleGeneratePdf()}
+        onDownloadDocx={handleDownloadDocx}
+        onGenerateEditablePdf={() => {
+          const ok = window.confirm(
+            "Editable PDF\n\nThis embeds the structured CV data (including contact details you have entered) inside the PDF file so it can be imported and edited later. Anyone who receives the file can extract that data.\n\nOnly use it for internal hand-offs. Use the normal Generate PDF for anything sent to third parties.\n\nContinue?"
+          );
+          if (ok) void handleGeneratePdf({ embedEditableData: true });
+        }}
         isGeneratingPdf={isGeneratingPdf}
         pdfErrorMessage={pdfErrorMessage}
         viewMode={viewMode}
         onViewModeChange={(m) => setViewMode(m)}
+        cvTemplate={cvTemplate}
+        onCvTemplateChange={handleCvTemplateChange}
+        cvTheme={cvTheme}
+        onCvThemeChange={handleCvThemeChange}
         isContextOpen={isContextOpen}
         onToggleContext={() => setIsContextOpen((v) => !v)}
         isSidebarCollapsed={isSidebarCollapsed}
@@ -621,10 +1032,48 @@ function GeneratorLayout() {
         isStale={isAlignmentStale}
       />
 
+      {existingDrafts.length > 0 && activeDraftId === null && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-3 px-4 py-2 text-xs bg-amber-50 border-b border-amber-200 text-amber-900"
+        >
+          <span>
+            {existingDrafts.length === 1 ? "A saved CV exists" : `${existingDrafts.length} saved CVs exist`} for this student
+            {existingDrafts[0].targetUniversity ? ` (latest: ${existingDrafts[0].targetUniversity}${existingDrafts[0].intendedCourse ? ` — ${existingDrafts[0].intendedCourse}` : ""})` : ""}.
+          </span>
+          <button
+            type="button"
+            className="font-semibold underline cursor-pointer"
+            onClick={() => {
+              handleRestoreDraft(existingDrafts[0]);
+              setExistingDrafts([]);
+            }}
+          >
+            Continue saved CV
+          </button>
+          <button type="button" className="font-semibold underline cursor-pointer" onClick={() => setExistingDrafts([])}>
+            Start new from latest CRM
+          </button>
+          <button type="button" className="font-semibold underline cursor-pointer" onClick={() => setDraftsModalOpen(true)}>
+            View versions
+          </button>
+        </div>
+      )}
+
       {/* ── Main Multi-Panel Workspace ── */}
       <AcademicProfileProvider applicationTarget={applicationTarget}>
         <div className="flex flex-1 overflow-hidden relative">
           {/* ── Document-First Main Canvas Workspace ── */}
+          {viewMode === "split" && (isStudentActive || filledCount > 0) ? (
+            <ResumeThreePanelWorkspace
+              data={data}
+              guidance={guidance}
+              selectedSectionId={selectedSectionId}
+              onSelectSection={setSelectedSectionId}
+              studentName={studentFullName}
+              onOpenAddContent={() => setIsAddContentOpen(true)}
+            />
+          ) : (
           <ResumeDocumentWorkspace
             data={data}
             isStudentActive={isStudentActive}
@@ -639,17 +1088,16 @@ function GeneratorLayout() {
             onOpenStudentSelect={() => setStudentSelectOpen(true)}
             onOpenImport={() => setImportModalOpen(true)}
             onStartManual={() => {
-              if (!data.personal?.fullName) {
-                setPersonal({ fullName: "Candidate Name" });
-              }
+              setManualStarted(true);
               setSelectedSectionId("personalDetails");
               setIsEditDrawerOpen(true);
             }}
           />
+          )}
 
           {/* ── Contextual Edit Drawer (Slide-Over, reuses existing forms) ── */}
           <ResumeEditDrawer
-            isOpen={isEditDrawerOpen}
+            isOpen={isEditDrawerOpen && viewMode !== "split"}
             onClose={() => setIsEditDrawerOpen(false)}
             selectedSectionId={selectedSectionId}
             crmSnapshot={currentSnapshot}
@@ -720,6 +1168,29 @@ function GeneratorLayout() {
           />
         </div>
       </AcademicProfileProvider>
+
+
+      {switchPrompt && (
+        <div className="fixed inset-0 z-[60] bg-slate-900/50 flex items-center justify-center p-4" role="alertdialog" aria-modal="true" aria-label="Save failed before switching application">
+          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-slate-900">Couldn&apos;t save this application</h2>
+            <p className="text-xs text-slate-600">
+              The server did not confirm the save{switchPrompt.error ? ` (${switchPrompt.error})` : ""}. Your editor has not been changed.
+            </p>
+            <div className="flex flex-wrap gap-2 justify-end text-xs">
+              <button type="button" onClick={() => resolveSwitchPrompt("stay")} className="px-3 py-1.5 rounded-lg border border-slate-200 cursor-pointer">Stay here</button>
+              <button type="button" onClick={() => resolveSwitchPrompt("discard")} className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 cursor-pointer">Discard changes and switch</button>
+              <button type="button" onClick={() => resolveSwitchPrompt("retry")} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white cursor-pointer">Retry save</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <CrmRefreshDialog
+        plan={pendingRefresh?.plan ?? null}
+        onApply={handleApplyRefresh}
+        onCancel={() => setPendingRefresh(null)}
+      />
 
       {/* ── Modal: Select Student from CRM ── */}
       <StudentSelectModal

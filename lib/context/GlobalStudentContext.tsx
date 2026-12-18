@@ -28,11 +28,13 @@ import type { StudentListItem } from "@/app/api/students/list/route";
 import type { CrmSnapshot } from "@/types/crmSnapshot";
 import type { ApplicationTarget } from "@/features/document-generator/guidance/types";
 import { mapCrmToNormalizedStudent } from "@/services/normalization/mapCrmToNormalizedStudent";
+import { createLatestRequestGate, snapshotMatchesStudent } from "./latestRequestGate";
 import { mapNormalizedToResume } from "@/services/normalization/mapNormalizedToResume";
 import {
   getSampleAaravMehtaSnapshot,
   getSampleAafiaAmeenSnapshot,
   getSampleRohanIyerSnapshot,
+  sampleStudentsEnabled,
 } from "@/lib/sampleStudents";
 
 // ---------------------------------------------------------------------------
@@ -104,30 +106,37 @@ export function GlobalStudentProvider({ children }: { children: ReactNode }) {
   const [selectedStudentData, setSelectedStudentData] = useState<CrmSnapshot | null>(null);
   const [loadStatus, setLoadStatus] = useState<StudentLoadStatus>({ kind: "idle" });
   const [lastLoadedStudentId, setLastLoadedStudentId] = useState<string | null>(null);
+  // Identity of the newest student request. A response is applied only if it still matches,
+  // so a slow reply for a previously selected student can never overwrite the current one.
+  const requestGateRef = useRef(createLatestRequestGate());
 
   // Application Target — persisted in sessionStorage scoped to the active student
-  const [applicationTarget, setApplicationTarget] = useState<ApplicationTarget>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const urlParams = new URLSearchParams(window.location.search);
-        const urlStudentId = urlParams.get("studentId");
-        const key = getAppTargetSessionStorageKey(urlStudentId);
-        const saved = sessionStorage.getItem(key);
-        if (saved) return JSON.parse(saved);
-      } catch {}
-    }
-    return {};
-  });
+  // Starts empty on server and client (hydration-safe); the stored target is restored in an
+  // effect after mount and the persist effect waits for that, so it can't overwrite it with {}.
+  const [applicationTarget, setApplicationTarget] = useState<ApplicationTarget>({});
+  const [targetRestored, setTargetRestored] = useState(false);
+  useEffect(() => {
+    try {
+      const urlStudentId = new URLSearchParams(window.location.search).get("studentId");
+      const saved = sessionStorage.getItem(getAppTargetSessionStorageKey(urlStudentId));
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        queueMicrotask(() => setApplicationTarget(parsed));
+      }
+    } catch {}
+    queueMicrotask(() => setTargetRestored(true));
+  }, []);
 
   // Keep sessionStorage in sync with applicationTarget changes
   useEffect(() => {
+    if (!targetRestored) return;
     if (typeof window !== "undefined") {
       try {
         const key = getAppTargetSessionStorageKey(selectedStudentId);
         sessionStorage.setItem(key, JSON.stringify(applicationTarget));
       } catch {}
     }
-  }, [applicationTarget, selectedStudentId]);
+  }, [applicationTarget, selectedStudentId, targetRestored]);
 
   const updateApplicationTarget = useCallback((patch: Partial<ApplicationTarget>) => {
     setApplicationTarget((prev) => ({ ...prev, ...patch }));
@@ -135,6 +144,7 @@ export function GlobalStudentProvider({ children }: { children: ReactNode }) {
 
   // ── Load Sample Student ──────────────────────────────────────────────────
   const loadSampleStudent = useCallback((key: "aarav-mehta" | "aafia-ameen" | "rohan-iyer") => {
+    if (!sampleStudentsEnabled()) return;
     let studentId = "sample-aarav-mehta";
     let studentName = "Aarav Mehta";
     let snapshot = getSampleAaravMehtaSnapshot();
@@ -234,6 +244,8 @@ export function GlobalStudentProvider({ children }: { children: ReactNode }) {
   const selectStudent = useCallback(async (id: string) => {
     if (!id) return;
 
+    requestGateRef.current.cancel();
+    if (id.startsWith("sample-") && !sampleStudentsEnabled()) return;
     if (id === "sample-rohan-iyer") {
       loadSampleStudent("rohan-iyer");
       return;
@@ -267,6 +279,11 @@ export function GlobalStudentProvider({ children }: { children: ReactNode }) {
       } catch {}
     }
 
+    // Supersede any in-flight request for a previous student.
+    const request = requestGateRef.current.begin(id);
+    const controller = { signal: request.signal };
+    const isCurrent = request.isCurrent;
+
     // Find the name from our list immediately for instant UI feedback
     const found = students.find((s) => s.id === id);
     setSelectedStudentId(id);
@@ -276,10 +293,13 @@ export function GlobalStudentProvider({ children }: { children: ReactNode }) {
     setApplicationTarget(savedTarget || {});
 
     try {
-      const res = await fetch(`/api/student/${id}`, {
+      const res = await fetch(`/api/student/${encodeURIComponent(id)}`, {
         headers: { Accept: "application/json" },
+        signal: controller.signal,
+        cache: "no-store",
       });
       const json = await res.json();
+      if (!isCurrent()) return;
 
       if (!res.ok || !json.success) {
         setLoadStatus({
@@ -290,6 +310,12 @@ export function GlobalStudentProvider({ children }: { children: ReactNode }) {
       }
 
       const snapshot = json.data as CrmSnapshot;
+      if (!snapshotMatchesStudent(snapshot, id)) {
+        // Defensive: never accept a snapshot that belongs to a different student.
+        setSelectedStudentData(null);
+        setLoadStatus({ kind: "error", message: "The CRM returned data for a different student. Please retry." });
+        return;
+      }
       setSelectedStudentData(snapshot);
       const personal = snapshot.student?.personalDetails;
       const fullName = personal ? [personal.firstName, personal.lastName].filter(Boolean).join(" ") : null;
@@ -314,12 +340,14 @@ export function GlobalStudentProvider({ children }: { children: ReactNode }) {
       }
 
       setLoadStatus({ kind: "success" });
-    } catch {
+    } catch (err) {
+      if (!isCurrent() || (err instanceof Error && err.name === "AbortError")) return;
       setLoadStatus({ kind: "error", message: "Network error loading student data." });
     }
   }, [students, loadSampleStudent]);
 
   const clearStudent = useCallback(() => {
+    requestGateRef.current.cancel();
     if (typeof window !== "undefined") {
       try {
         if (selectedStudentId) {

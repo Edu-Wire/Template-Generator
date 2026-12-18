@@ -15,10 +15,13 @@ import type {
   LeadershipActivity,
   Certification,
   InternshipEntry,
+  WorkExperienceEntry,
+  LanguageExam,
 } from "@/types";
 import { generateId } from "@/lib/generateId";
 import { DocumentContext } from "../state/DocumentContext";
 import { createEmptyDocumentData } from "../utils/documentDefaults";
+import { makeCustomSectionId } from "../lib/customSections";
 import { useCallback, useContext, type Dispatch } from "react";
 import type { DocumentAction } from "../state/documentReducer";
 
@@ -98,6 +101,11 @@ export function useDocumentState() {
     dispatch,
     "certifications"
   );
+  const employment = listFieldActions<"employment", WorkExperienceEntry>(
+    dispatch,
+    "employment"
+  );
+  const languageExams = listFieldActions<"languageExams", LanguageExam>(dispatch, "languageExams");
   const internships = listFieldActions<"internships", InternshipEntry>(
     dispatch,
     "internships"
@@ -132,7 +140,25 @@ export function useDocumentState() {
       education.update(id, patch),
     removeEducation: (id: string) => education.remove(id),
 
-    // --- Internships / Work Experience --------------------------------------
+    /** Duplicates one entry of any repeatable list section (inserted right after the original). */
+    duplicateEntry: (key: string, id: string) =>
+      dispatch({ type: "DUPLICATE_LIST_ITEM", key: key as never, payload: { id, newId: generateId() } } as never),
+
+    // --- Multiple mother tongues / language examinations / document meta ----
+    setMotherTongues: (list: string[]) => dispatch({ type: "SET_MOTHER_TONGUES", payload: list }),
+    setMeta: (patch: Partial<NonNullable<import("@/types").DocumentData["meta"]>>) =>
+      dispatch({ type: "SET_META", payload: patch }),
+    addLanguageExam: (entry?: Omit<LanguageExam, "id"> | unknown) => languageExams.add(entry),
+    updateLanguageExam: (id: string, patch: Partial<LanguageExam>) => languageExams.update(id, patch),
+    removeLanguageExam: (id: string) => languageExams.remove(id),
+
+    // --- Professional employment (separate from internships) -----------------
+    addEmployment: (entry?: Omit<WorkExperienceEntry, "id"> | unknown) => employment.add(entry),
+    updateEmployment: (id: string, patch: Partial<WorkExperienceEntry>) =>
+      employment.update(id, patch),
+    removeEmployment: (id: string) => employment.remove(id),
+
+    // --- Internships --------------------------------------------------------
     addInternship: (entry?: Omit<InternshipEntry, "id"> | unknown) => internships.add(entry),
     updateInternship: (id: string, patch: Partial<InternshipEntry>) =>
       internships.update(id, patch),
@@ -215,6 +241,19 @@ export function useDocumentState() {
       dispatch({ type: "RESET_SECTION_ORDER" }),
     deleteSection: (sectionKey: string) =>
       dispatch({ type: "DELETE_SECTION", payload: sectionKey }),
+
+    // --- Custom (user-defined, free-text) sections ---------------------------
+    /** Adds a custom section with a user-chosen title; returns its section id. */
+    addCustomSection: (title: string, content = ""): string => {
+      const id = makeCustomSectionId(data, title);
+      dispatch({
+        type: "ADD_CUSTOM_SECTION",
+        payload: { id, title: title.trim(), content },
+      });
+      return id;
+    },
+    updateCustomSection: (id: string, patch: { title?: string; content?: string }) =>
+      dispatch({ type: "UPDATE_CUSTOM_SECTION", payload: { id, patch } }),
 
     // --- Reset --------------------------------------------------------------
     reset: useCallback(() => dispatch({ type: "RESET" }), [dispatch]),

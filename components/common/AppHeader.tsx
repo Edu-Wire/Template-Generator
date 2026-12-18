@@ -11,7 +11,7 @@ interface NavTab {
 }
 
 const NAV_TABS: NavTab[] = [
-  { label: "Resume Builder", href: "/",             id: "nav-tab-resume" },
+  { label: "Resume Builder", href: "/resume-builder", id: "nav-tab-resume" },
   { label: "SOP Generator",  href: "/sop-generator", id: "nav-tab-sop"    },
   { label: "LOR Generator",  href: "/lor-generator", id: "nav-tab-lor"    },
 ];
@@ -51,10 +51,7 @@ export function AppHeader() {
         aria-label="Tool navigation"
       >
         {NAV_TABS.map((tab) => {
-          const isActive =
-            tab.href === "/"
-              ? pathname === "/" || pathname === "/resume-builder"
-              : pathname.startsWith(tab.href);
+          const isActive = pathname.startsWith(tab.href);
 
           const targetHref = selectedStudentId
             ? `${tab.href}${tab.href.includes("?") ? "&" : "?"}studentId=${encodeURIComponent(selectedStudentId)}`

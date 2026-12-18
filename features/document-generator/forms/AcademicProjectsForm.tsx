@@ -33,6 +33,8 @@ export function AcademicProjectsForm() {
           <EntryCardHeader
             index={idx}
             onRemove={() => removeAcademicProject(entry.id)}
+            listKey="academicProjects"
+            entryId={entry.id}
           />
 
           <div>
