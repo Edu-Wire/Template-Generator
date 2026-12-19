@@ -15,8 +15,71 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import type { DocumentData } from "@/types";
 import styles from "./simple.module.css";
 import { paginate, USABLE_PX } from "./paginate";
+import { normalizePdfUrl } from "@/features/document-generator/utils/linkUtils";
 import { resolveSimpleTheme, themeCssVars } from "./themes";
 import { buildSimpleCvModel, type SimpleCvEntry, type SimpleCvLine, type SimpleCvModel } from "./buildSimpleCvModel";
+
+/**
+ * Real <a> elements are what the PDF generator turns into clickable link annotations
+ * (`a[href], [data-pdf-link]`). Plain text URLs only work in viewers that auto-detect them
+ * (e.g. WhatsApp), not in browser PDF viewers.
+ */
+const AUTO_LINK_RE = new RegExp(
+  "(" +
+    [
+      // explicit protocol or www.
+      "https?:\\/\\/[^\\s<>\"]+",
+      "www\\.[^\\s<>\"]+",
+      // email addresses
+      "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+",
+      // bare domains such as "school.edu" or "iitb.ac.in/admissions" (common TLDs only, to avoid
+      // false positives like "Node.js")
+      "(?<![\\w@./-])(?:[a-z0-9-]+\\.)+(?:com|org|net|edu|gov|io|co|in|ac|uk|us|ca|au|de|fr|info|dev|app|ai|me|ly|ae|sg|nz|ie)(?![\\w@-])(?::\\d+)?(?:\\/[^\\s<>\"]*)?",
+    ].join("|") +
+    ")",
+  "gi",
+);
+
+/** A meta line that is just a website without a protocol, e.g. "school.edu". */
+const BARE_DOMAIN_RE = /^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?$/i;
+
+function Anchor({ text, href }: { text: string; href: string }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" data-pdf-link={href}>
+      {text}
+    </a>
+  );
+}
+
+/** Wraps URLs / emails found inside free text in anchors. */
+function Linkified({ text }: { text: string }) {
+  const parts = text.split(AUTO_LINK_RE);
+  if (parts.length === 1) return <>{text}</>;
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (i % 2 === 0) return part;
+        // Keep trailing sentence punctuation outside the link.
+        const m = part.match(/^(.*?)([.,;:!?)\]]*)$/);
+        const url = m?.[1] || part;
+        const tail = m?.[2] || "";
+        const href = normalizePdfUrl(url);
+        return (
+          <span key={i}>
+            <Anchor text={url} href={href} />
+            {tail}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+/** A value known to be a URL (portfolio, LinkedIn, ...): always a link, even without a protocol. */
+function UrlLink({ text }: { text: string }) {
+  const href = normalizePdfUrl(text);
+  return /^(https?:|mailto:)/i.test(href) ? <Anchor text={text} href={href} /> : <>{text}</>;
+}
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -28,7 +91,7 @@ interface Block {
 }
 
 function Line({ line }: { line: SimpleCvLine }) {
-  return <p className={line.bullet ? styles.bullet : styles.paragraph}>{line.text}</p>;
+  return <p className={line.bullet ? styles.bullet : styles.paragraph}><Linkified text={line.text} /></p>;
 }
 
 function entryBlocks(sectionId: string, idx: number, e: SimpleCvEntry): Block[] {
@@ -42,10 +105,14 @@ function entryBlocks(sectionId: string, idx: number, e: SimpleCvEntry): Block[] 
           <span className={styles.entryTitle}>{e.title || e.subtitle}</span>
           {e.dates && <span className={styles.entryDates}>{e.dates}</span>}
         </div>
-        {e.title && e.subtitle && <div className={styles.entrySubtitle}>{e.subtitle}</div>}
+        {e.title && e.subtitle && (
+          <div className={styles.entrySubtitle}>
+            <Linkified text={e.subtitle} />
+          </div>
+        )}
         {e.meta.map((m, i) => (
           <div key={i} className={styles.entryMeta}>
-            {m}
+            {BARE_DOMAIN_RE.test(m) ? <UrlLink text={m} /> : <Linkified text={m} />}
           </div>
         ))}
         {firstLine && <Line line={firstLine} />}
@@ -70,8 +137,26 @@ export function buildSimpleCvBlocks(model: SimpleCvModel): Block[] {
     node: (
       <>
         <h1 className={styles.name}>{model.name || "Your Name"}</h1>
-        {model.contact.length > 0 && <p className={styles.contactLine}>{model.contact.join("  |  ")}</p>}
-        {model.links.length > 0 && <p className={styles.contactLine}>{model.links.join("  |  ")}</p>}
+        {model.contact.length > 0 && (
+          <p className={styles.contactLine}>
+            {model.contact.map((c, i) => (
+              <span key={i}>
+                {i > 0 && "  |  "}
+                <Linkified text={c} />
+              </span>
+            ))}
+          </p>
+        )}
+        {model.links.length > 0 && (
+          <p className={styles.contactLine}>
+            {model.links.map((l, i) => (
+              <span key={i}>
+                {i > 0 && "  |  "}
+                <UrlLink text={l} />
+              </span>
+            ))}
+          </p>
+        )}
         <hr className={styles.headerRule} />
       </>
     ),
@@ -97,7 +182,9 @@ export function buildSimpleCvBlocks(model: SimpleCvModel): Block[] {
           node: (
             <div className={styles.row}>
               <span className={styles.rowLabel}>{r.label}</span>
-              <span className={styles.rowValue}>{r.value}</span>
+              <span className={styles.rowValue}>
+                <Linkified text={r.value} />
+              </span>
             </div>
           ),
         })

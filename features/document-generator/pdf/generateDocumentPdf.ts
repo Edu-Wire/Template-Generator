@@ -301,6 +301,41 @@ function sanitizeModernColorFunctions(cssText: string): string {
  * Cleanly extracts printable text from an A4 page element by cloning it and
  * stripping all editor UI toolbars, action buttons, and ignore elements.
  */
+/**
+ * Client rects for a link, measured on its text (Range) rather than its element box. Links inside
+ * flex wrappers (e.g. the Europass education "Website:" item) have an element box taller than and
+ * vertically offset from the glyphs, which put the clickable area partly on the next line. Each
+ * rect is then padded a little so thin one-line links are easy to hit in every viewer.
+ */
+function getLinkTextRects(el: HTMLElement): DOMRect[] {
+  let rects: DOMRect[] = [];
+  try {
+    const range = el.ownerDocument.createRange();
+    range.selectNodeContents(el);
+    rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+  } catch {
+    // fall through to element rects
+  }
+  if (rects.length === 0) {
+    rects = Array.from(el.getClientRects());
+    if (rects.length === 0) rects = [el.getBoundingClientRect()];
+  }
+  const PAD_X = 1;
+  const PAD_TOP = 1;
+  const PAD_BOTTOM = 3;
+  return rects
+    .filter((r) => r.width > 0 && r.height > 0)
+    .map(
+      (r) =>
+        new DOMRect(
+          r.left - PAD_X,
+          r.top - PAD_TOP,
+          r.width + PAD_X * 2,
+          r.height + PAD_TOP + PAD_BOTTOM
+        )
+    );
+}
+
 function extractSanitizedPageText(pageEl: HTMLElement): string {
   if (!pageEl) return "";
   const clone = pageEl.cloneNode(true) as HTMLElement;
@@ -374,8 +409,14 @@ export async function generateDocumentPdf(
     const A4_WIDTH_PX = 794;
     const A4_HEIGHT_PX = 1123;
 
+    // Link boxes measured in the *cloned* DOM (the layout that is actually rasterised into the
+    // page image), in CSS px relative to the cloned page. The live DOM can differ (preview scale,
+    // removed edit controls, stripped badges), which would put clickable areas in the wrong place.
+    const pageLinkBoxes: Array<Array<{ url: string; x: number; y: number; w: number; h: number }>> =
+      pageElements.map(() => []);
+
     const imageDatas = await Promise.all(
-      pageElements.map(async (pageEl) => {
+      pageElements.map(async (pageEl, pageIdx) => {
         // Temporarily remove box-shadow (screen-only decoration)
         const originalBoxShadow = pageEl.style.boxShadow;
         pageEl.style.boxShadow = "none";
@@ -594,6 +635,36 @@ export async function generateDocumentPdf(
               }
             `;
               clonedDoc.head.appendChild(style);
+
+              // 12. Measure link boxes in the final cloned layout (after all style/DOM changes).
+              try {
+                const cloneRect = clonedElement.getBoundingClientRect();
+                if (cloneRect.width > 0 && cloneRect.height > 0) {
+                  const boxes: typeof pageLinkBoxes[number] = [];
+                  clonedElement
+                    .querySelectorAll<HTMLElement>("a[href], [data-pdf-link]")
+                    .forEach((el) => {
+                      const rawHref = el.getAttribute("data-pdf-link") || el.getAttribute("href");
+                      if (!rawHref || rawHref === "#" || rawHref.startsWith("javascript:")) return;
+                      const url = normalizePdfUrl(rawHref);
+                      if (!url) return;
+                      getLinkTextRects(el).forEach((r) => {
+                        if (r.width > 0 && r.height > 0) {
+                          boxes.push({
+                            url,
+                            x: (r.left - cloneRect.left) / cloneRect.width,
+                            y: (r.top - cloneRect.top) / cloneRect.height,
+                            w: r.width / cloneRect.width,
+                            h: r.height / cloneRect.height,
+                          });
+                        }
+                      });
+                    });
+                  pageLinkBoxes[pageIdx] = boxes;
+                }
+              } catch {
+                // Fall back to live-DOM measurement below.
+              }
             },
           });
         } finally {
@@ -632,7 +703,16 @@ export async function generateDocumentPdf(
       // 5b. Fill the entire A4 PDF page with the captured image (bicubic interpolation)
       pdf.addImage(imgData, "JPEG", 0, 0, A4_W_MM, A4_H_MM, "", "SLOW");
 
-      // 5c. Attach real, clickable PDF hyperlinks on top of the image
+      // 5c. Attach real, clickable PDF hyperlinks on top of the image.
+      // Prefer boxes measured in the cloned layout (matches the image exactly).
+      const clonedBoxes = pageLinkBoxes[i];
+      if (clonedBoxes && clonedBoxes.length > 0) {
+        clonedBoxes.forEach((b) => {
+          pdf.link(b.x * A4_W_MM, b.y * A4_H_MM, b.w * A4_W_MM, b.h * A4_H_MM, { url: b.url });
+        });
+        return;
+      }
+
       const linkElements = Array.from(
         pageEl.querySelectorAll<HTMLElement>("a[href], [data-pdf-link]")
       );
@@ -647,12 +727,7 @@ export async function generateDocumentPdf(
           const normalizedUrl = normalizePdfUrl(rawHref);
           if (!normalizedUrl) return;
 
-          // Use getClientRects to support inline links that wrap across multiple lines
-          const clientRects = Array.from(el.getClientRects());
-          const rectsToProcess =
-            clientRects.length > 0 ? clientRects : [el.getBoundingClientRect()];
-
-          rectsToProcess.forEach((rect) => {
+          getLinkTextRects(el).forEach((rect) => {
             if (rect.width > 0 && rect.height > 0) {
               const relX = (rect.left - pageRect.left) * (A4_W_MM / pageRect.width);
               const relY = (rect.top - pageRect.top) * (A4_H_MM / pageRect.height);
