@@ -24,7 +24,21 @@ import { buildSimpleCvModel, type SimpleCvEntry, type SimpleCvLine, type SimpleC
  * (`a[href], [data-pdf-link]`). Plain text URLs only work in viewers that auto-detect them
  * (e.g. WhatsApp), not in browser PDF viewers.
  */
-const AUTO_LINK_RE = /(https?:\/\/[^\s<>"]+|www\.[^\s<>"]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/gi;
+const AUTO_LINK_RE = new RegExp(
+  "(" +
+    [
+      // explicit protocol or www.
+      "https?:\\/\\/[^\\s<>\"]+",
+      "www\\.[^\\s<>\"]+",
+      // email addresses
+      "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+",
+      // bare domains such as "school.edu" or "iitb.ac.in/admissions" (common TLDs only, to avoid
+      // false positives like "Node.js")
+      "(?<![\\w@./-])(?:[a-z0-9-]+\\.)+(?:com|org|net|edu|gov|io|co|in|ac|uk|us|ca|au|de|fr|info|dev|app|ai|me|ly|ae|sg|nz|ie)(?![\\w@-])(?::\\d+)?(?:\\/[^\\s<>\"]*)?",
+    ].join("|") +
+    ")",
+  "gi",
+);
 
 /** A meta line that is just a website without a protocol, e.g. "school.edu". */
 const BARE_DOMAIN_RE = /^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?$/i;

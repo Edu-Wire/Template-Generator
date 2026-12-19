@@ -301,6 +301,41 @@ function sanitizeModernColorFunctions(cssText: string): string {
  * Cleanly extracts printable text from an A4 page element by cloning it and
  * stripping all editor UI toolbars, action buttons, and ignore elements.
  */
+/**
+ * Client rects for a link, measured on its text (Range) rather than its element box. Links inside
+ * flex wrappers (e.g. the Europass education "Website:" item) have an element box taller than and
+ * vertically offset from the glyphs, which put the clickable area partly on the next line. Each
+ * rect is then padded a little so thin one-line links are easy to hit in every viewer.
+ */
+function getLinkTextRects(el: HTMLElement): DOMRect[] {
+  let rects: DOMRect[] = [];
+  try {
+    const range = el.ownerDocument.createRange();
+    range.selectNodeContents(el);
+    rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+  } catch {
+    // fall through to element rects
+  }
+  if (rects.length === 0) {
+    rects = Array.from(el.getClientRects());
+    if (rects.length === 0) rects = [el.getBoundingClientRect()];
+  }
+  const PAD_X = 1;
+  const PAD_TOP = 1;
+  const PAD_BOTTOM = 3;
+  return rects
+    .filter((r) => r.width > 0 && r.height > 0)
+    .map(
+      (r) =>
+        new DOMRect(
+          r.left - PAD_X,
+          r.top - PAD_TOP,
+          r.width + PAD_X * 2,
+          r.height + PAD_TOP + PAD_BOTTOM
+        )
+    );
+}
+
 function extractSanitizedPageText(pageEl: HTMLElement): string {
   if (!pageEl) return "";
   const clone = pageEl.cloneNode(true) as HTMLElement;
@@ -613,8 +648,7 @@ export async function generateDocumentPdf(
                       if (!rawHref || rawHref === "#" || rawHref.startsWith("javascript:")) return;
                       const url = normalizePdfUrl(rawHref);
                       if (!url) return;
-                      const rects = Array.from(el.getClientRects());
-                      (rects.length > 0 ? rects : [el.getBoundingClientRect()]).forEach((r) => {
+                      getLinkTextRects(el).forEach((r) => {
                         if (r.width > 0 && r.height > 0) {
                           boxes.push({
                             url,
@@ -693,11 +727,7 @@ export async function generateDocumentPdf(
           const normalizedUrl = normalizePdfUrl(rawHref);
           if (!normalizedUrl) return;
 
-          const clientRects = Array.from(el.getClientRects());
-          const rectsToProcess =
-            clientRects.length > 0 ? clientRects : [el.getBoundingClientRect()];
-
-          rectsToProcess.forEach((rect) => {
+          getLinkTextRects(el).forEach((rect) => {
             if (rect.width > 0 && rect.height > 0) {
               const relX = (rect.left - pageRect.left) * (A4_W_MM / pageRect.width);
               const relY = (rect.top - pageRect.top) * (A4_H_MM / pageRect.height);
