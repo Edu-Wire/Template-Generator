@@ -24,6 +24,7 @@ import { extractPdfProfilePhoto } from "./parsers/pdfImageExtractor";
 import { parseDocumentDeterministically } from "./normalizers/deterministicParser";
 import { classifyResumeWithAi } from "./normalizers/aiResumeClassifier";
 import { recoverLinks } from "./normalizers/linkRecovery";
+import { deriveOrderFromText } from "./normalizers/documentOrder";
 import { detectCrmConflicts } from "./normalizers/crmConflictDetector";
 import { saveFileToGridFS } from "./storage/gridfsStorage";
 import { ResumeImportModel } from "@/models/ResumeImport";
@@ -213,10 +214,17 @@ export async function processResumeUpload(
           ? deterministic.candidateData.customSections
           : undefined,
       // Preserve original document section order
-      sectionOrder: aiResult.data.sectionOrder,
+      sectionOrder:
+        aiResult.data.sectionOrder && aiResult.data.sectionOrder.length > 0
+          ? aiResult.data.sectionOrder
+          : deterministic.candidateData.sectionOrder,
+      // Keep the heading the uploaded CV used for its skills section.
+      skillsTitle: aiResult.data.skillsTitle || deterministic.candidateData.skillsTitle,
     };
     // The AI step drops URLs that are not in its schema; re-attach them from the raw text / PDF links.
     mergedData = recoverLinks(mergedData, rawText, annotationLinks);
+    // The order the headings appear in the uploaded text is the order the CV should keep.
+    mergedData.sectionOrder = deriveOrderFromText(rawText, mergedData, mergedData.sectionOrder) ?? mergedData.sectionOrder;
     ambiguousItems = aiResult.ambiguousItems;
     unmappedSnippets = deterministic.unmappedLines.slice(0, 10);
   }

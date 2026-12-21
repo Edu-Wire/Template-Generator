@@ -10,7 +10,7 @@ import { useStudentAcademicProfile } from "../context/AcademicProfileContext";
 import { AcademicSuggestInput } from "../components/domain";
 
 export function SkillsForm() {
-  const { data, addSkill, addSkillWithData, updateSkill, removeSkill } =
+  const { data, setSkillsTitle, addSkill, addSkillWithData, updateSkill, removeSkill } =
     useDocumentState();
   const {
     sourceCatalog,
@@ -48,6 +48,17 @@ export function SkillsForm() {
 
   return (
     <div className="space-y-4 pt-2">
+      <div className="space-y-1.5">
+        <Label htmlFor="skills-section-title">Section title</Label>
+        <Input
+          id="skills-section-title"
+          maxLength={60}
+          value={data.skillsTitle ?? ""}
+          onChange={(e) => setSkillsTitle(e.target.value)}
+          placeholder="Skills (e.g. Digital and Analytical Skills)"
+        />
+      </div>
+
       {entries.length === 0 && (
         <EmptyState message='No skills yet. Click a suggested skill below or "Add Skill".' />
       )}

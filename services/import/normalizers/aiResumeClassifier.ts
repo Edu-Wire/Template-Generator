@@ -162,6 +162,7 @@ Return a single JSON object with this exact shape:
       "content": "verbatim full text content of this section, preserving all bullets and structure"
     }
   ],
+  "skillsTitle": "exact original heading of the skills section as written in the document (e.g. DIGITAL AND ANALYTICAL SKILLS), omit if there is no skills section",
   "sectionOrder": ["aboutMe", "education", "internships", "skills"],
   "ambiguousItems": [
     {
@@ -178,6 +179,8 @@ SECTION MAPPING RULES (map these headings to their schema key in sectionOrder):
 - "EDUCATION", "EDUCATION AND TRAINING", "ACADEMIC BACKGROUND", "ACADEMIC QUALIFICATIONS", "QUALIFICATIONS", "DEGREES" → key: "education"
 - "WORK EXPERIENCE", "PROFESSIONAL EXPERIENCE", "EMPLOYMENT HISTORY", "INTERNSHIPS", "INTERNSHIPS & WORK EXPERIENCE", "CAREER HISTORY", "WORK HISTORY" → key: "internships"
 - "SKILLS", "TECHNICAL SKILLS", "CORE SKILLS", "KEY SKILLS", "ACADEMIC & TRANSFERABLE SKILLS", "COMPETENCIES", "AREAS OF EXPERTISE", "TECHNOLOGIES" → key: "skills"
+- Any other heading that is a list of skills (e.g. "DIGITAL AND ANALYTICAL SKILLS", "COMPUTER SKILLS", "SOFT SKILLS") is the skills section: key "skills", and copy its heading verbatim into "skillsTitle". Do NOT also add it as a customSections entry. (Language heading below is NOT this.)
+- "IELTS", "TOEFL", "PTE", "ENGLISH LANGUAGE CERTIFICATE" → key: "englishCertificate"
 - "LANGUAGES", "LANGUAGE SKILLS", "LANGUAGE PROFICIENCY", "LANGUAGES KNOWN" → key: "languages"
 - "PROJECTS", "ACADEMIC PROJECTS", "PERSONAL PROJECTS", "KEY PROJECTS", "CAPSTONE PROJECTS", "TECHNICAL PROJECTS" → key: "academicProjects"
 - "CERTIFICATIONS", "CERTIFICATES", "PROFESSIONAL CERTIFICATIONS", "COURSES & CERTIFICATIONS", "LICENSES" → key: "certifications"
@@ -194,7 +197,7 @@ RULES FOR sectionOrder:
 - List the mapped schema key for each recognised section in document order.
 - For unrecognised sections, use the string "customSection:<OriginalTitle>" (e.g. "customSection:Publications & Conferences").
 - Personal details (name, contact) are always pinned first and are NOT included in sectionOrder.
-- Include every section that appears in the document, in order.
+- Include every section that appears in the document, in order. The order MUST be exactly the order in which the headings appear in the document; never reorder them into a "standard" order.
 
 PRESERVATION RULES:
 - Do NOT rewrite, improve, summarize, or paraphrase any candidate text.
@@ -340,6 +343,10 @@ export async function classifyResumeWithAi(
             : undefined,
         customSections: customSections.length > 0 ? customSections : undefined,
         sectionOrder,
+        skillsTitle:
+          typeof parsed.skillsTitle === "string" && parsed.skillsTitle.trim()
+            ? parsed.skillsTitle.trim()
+            : undefined,
       };
 
       const rawAmbiguous = Array.isArray(parsed.ambiguousItems) ? parsed.ambiguousItems : [];
