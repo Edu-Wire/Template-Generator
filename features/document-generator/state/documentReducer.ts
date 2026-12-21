@@ -53,6 +53,7 @@ export type DocumentAction =
   | { type: "SET_PERSONAL"; payload: Partial<PersonalDetails> }
   | { type: "SET_ABOUT_ME"; payload: string }
   | { type: "SET_DECLARATION"; payload: string }
+  | { type: "SET_SKILLS_TITLE"; payload: string }
   | { type: "SET_MOTHER_TONGUE"; payload: string }
   | { type: "SET_MOTHER_TONGUES"; payload: string[] }
   | { type: "SET_META"; payload: Partial<NonNullable<DocumentData["meta"]>> }
@@ -90,6 +91,9 @@ export function documentReducer(
 
     case "SET_ABOUT_ME":
       return { ...state, aboutMe: action.payload };
+
+    case "SET_SKILLS_TITLE":
+      return { ...state, skillsTitle: action.payload };
 
     case "SET_DECLARATION":
       return { ...state, declaration: action.payload };

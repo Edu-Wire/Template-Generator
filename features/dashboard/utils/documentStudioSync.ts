@@ -77,6 +77,13 @@ export function registerCustomSectionTitle(title: string): void {
   if (t) customTitleRegistry.add(t);
 }
 
+/**
+ * The heading currently used for the Skills section when the user renamed it. A half-typed
+ * title such as "D" contains no skills keyword, so without this the next keystroke would not
+ * find the section again and would spawn a duplicate "DIGITAL SKILLS" section.
+ */
+let skillsHeadingOverride = "";
+
 export interface HeadingMapOptions {
   /**
    * Documents with schemaVersion >= 2 keep professional employment and internships apart:
@@ -90,6 +97,7 @@ export interface HeadingMapOptions {
 export function headingToSectionId(heading: string, opts: HeadingMapOptions = {}): string | null {
   const h = heading.toLowerCase();
   if (customTitleRegistry.has(h.trim())) return null;
+  if (skillsHeadingOverride && h.trim() === skillsHeadingOverride) return "skills";
   if (opts.splitExperience) {
     if (h.includes("internship") && !h.includes("work") && !h.includes("employment")) return "internships";
     if (
@@ -873,7 +881,15 @@ export function syncCvDataToSections(
     sections.splice(insertPos, 0, { heading: "DIGITAL SKILLS", content: "" });
     skillsIdx = insertPos;
   }
-  if (cv.skillsTitle?.trim() && skillsIdx >= 0) sections[skillsIdx].heading = cv.skillsTitle.trim().toUpperCase();
+  if (skillsIdx >= 0) {
+    const title = cv.skillsTitle?.trim().toUpperCase() ?? "";
+    if (title) {
+      sections[skillsIdx].heading = title;
+    } else if (skillsHeadingOverride && (sections[skillsIdx].heading || "").trim().toLowerCase() === skillsHeadingOverride) {
+      sections[skillsIdx].heading = "DIGITAL SKILLS"; // title cleared: back to the stock heading
+    }
+    skillsHeadingOverride = title.toLowerCase();
+  }
   if (cv.skills !== undefined && skillsIdx >= 0) {
     sections[skillsIdx].content = (cv.skills || [])
       .map((s) => {

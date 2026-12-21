@@ -352,7 +352,6 @@ export function mapNormalizedToResume(profile: NormalizedStudentProfile): Resume
       cityOfBirth: p.cityOfBirth,
       countryOfBirth: p.countryOfBirth,
       extraNationalities: p.extraNationalities,
-      additionalEmails: p.alternateEmail && p.alternateEmail !== p.email ? [p.alternateEmail] : undefined,
       addressLine1: p.addressLine1,
       addressLine2: p.addressLine2,
       city: p.city,

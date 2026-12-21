@@ -373,6 +373,25 @@ export function mergeImportedIntoCv(
     internships: "internships",
     leadershipActivities: "leadershipActivities",
   };
+  if (isBlank(data.skillsTitle) && !isBlank(imported.skillsTitle)) data.skillsTitle = imported.skillsTitle;
+
+  // The uploaded CV's own section order wins; sections it does not mention keep their stored place after it.
+  if (imported.sectionOrder && imported.sectionOrder.length > 0) {
+    const importedCustomTitle = new Map((imported.customSections ?? []).map((c) => [c.id, c.title]));
+    const resolve = (id: string): string | null => {
+      const raw = id.replace(/^custom_/, "");
+      const title = importedCustomTitle.get(raw);
+      if (title === undefined) return id.startsWith("custom_") ? null : id;
+      return (data.customSections ?? []).find((c) => norm(c.title) === norm(title))?.id ?? null;
+    };
+    const next: string[] = [];
+    for (const id of imported.sectionOrder) {
+      const r = resolve(id);
+      if (r && !next.includes(r)) next.push(r);
+    }
+    for (const id of data.sectionOrder ?? []) if (!next.includes(id)) next.push(id);
+    data.sectionOrder = next;
+  }
   if (data.sectionOrder && newlyPopulated.length > 0) {
     for (const key of newlyPopulated) {
       const id = orderIds[key] ?? key;

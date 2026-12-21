@@ -126,6 +126,9 @@ export function useDocumentState() {
     setDeclaration: (text: string) =>
       dispatch({ type: "SET_DECLARATION", payload: text }),
 
+    setSkillsTitle: (text: string) =>
+      dispatch({ type: "SET_SKILLS_TITLE", payload: text }),
+
     // --- Mother Tongue -------------------------------------------------------
     setMotherTongue: (text: string) =>
       dispatch({ type: "SET_MOTHER_TONGUE", payload: text }),

@@ -13,6 +13,7 @@
  *  - Hidden sections are dropped, matching every other export.
  */
 
+import { joinOrphanBullets } from "@/lib/joinOrphanBullets";
 import type { DocumentData, EducationEntry, InternshipEntry, WorkExperienceEntry } from "@/types";
 import { ALL_MOVABLE_SECTION_IDS } from "@/types";
 import { applyHiddenSections } from "@/features/document-generator/lib/sectionStatus";
@@ -345,7 +346,7 @@ export function buildSimpleCvModel(input: DocumentData): SimpleCvModel {
     const c = customById.get(key);
     if (!c || placedCustom.has(c.id) || hiddenIds.includes(`custom:${c.title}`)) return;
     placedCustom.add(c.id);
-    const lines = toLines(c.content);
+    const lines = toLines(joinOrphanBullets(c.content));
     if (lines.length > 0) sections.push({ id: `custom_${c.id}`, title: clean(c.title) || "Additional information", kind: "text", lines });
   };
 

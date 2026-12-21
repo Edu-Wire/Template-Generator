@@ -1,5 +1,6 @@
 "use client";
 
+import { joinOrphanBullets } from "@/lib/joinOrphanBullets";
 import {
   Fragment,
   useLayoutEffect,
@@ -95,6 +96,7 @@ function arePagesEqual(
       page.every(
         (item, j) =>
           item.key === b[i][j].key &&
+          item.title === b[i][j].title &&
           item.startIndex === b[i][j].startIndex &&
           item.endIndex === b[i][j].endIndex &&
           item.splitEntryIndex === b[i][j].splitEntryIndex &&
@@ -1120,7 +1122,7 @@ export function EuropassTemplate({
                   onDeleteSection={() => deleteSection(item.secKey)}
                 />
                 <div className={styles.bulletList}>
-                  {customEntry.content.split("\n").filter(Boolean).map((line, idx) => {
+                  {joinOrphanBullets(customEntry.content).split("\n").filter(Boolean).map((line, idx) => {
                     const isBullet = line.startsWith("•") || line.startsWith("-");
                     const text = line.replace(/^[•\-\*]\s*/, "");
                     return (
@@ -1814,7 +1816,7 @@ export function EuropassTemplate({
               <section className={styles.sectionWrapper}>
                 <EuropassSectionTitle title={cs.title.toUpperCase()} />
                 <div className={styles.bulletList}>
-                  {cs.content.split("\n").filter(Boolean).map((line, idx) => {
+                  {joinOrphanBullets(cs.content).split("\n").filter(Boolean).map((line, idx) => {
                     const isBullet = line.startsWith("•") || line.startsWith("-");
                     const text = line.replace(/^[•\-\*]\s*/, "");
                     return (

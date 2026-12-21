@@ -34,7 +34,7 @@ const SECTION_PATTERNS: { key: keyof DocumentData; regex: RegExp }[] = [
   },
   {
     key: "skills",
-    regex: /^(?:skills|technical skills|core competencies|key skills|academic & transferable skills|competencies|areas of expertise|technologies)\b/i,
+    regex: /^(?:(?=[^•]{0,60}$)(?:digital|analytical|analytics|computer|it|professional|transferable|soft|personal)\b[\w &,/-]*\bskills|skills|technical skills|core competencies|key skills|academic & transferable skills|competencies|areas of expertise|technologies)\b/i,
   },
   {
     key: "languages",
@@ -166,6 +166,8 @@ export function parseDocumentDeterministically(rawText: string): DeterministicPa
   const unknownSectionChunks: UnknownSectionChunk[] = [];
   let currentKnownChunk: SectionChunk | null = null;
   let currentUnknownChunk: UnknownSectionChunk | null = null;
+  // Every chunk in the order it appears in the document (known and unknown interleaved).
+  const sequence: Array<SectionChunk | UnknownSectionChunk> = [];
 
   for (const line of allLines) {
     // The candidate's name and contact lines (before any section starts) are header details, not sections
@@ -187,10 +189,12 @@ export function parseDocumentDeterministically(rawText: string): DeterministicPa
         heading: line,
         lines: [],
       };
+      sequence.push(currentKnownChunk);
     } else if (!currentKnownChunk && !currentUnknownChunk && looksLikeUnknownHeading(line)) {
       // Potential unknown section heading before any known section
       if (currentUnknownChunk) unknownSectionChunks.push(currentUnknownChunk);
       currentUnknownChunk = { heading: line, lines: [] };
+      sequence.push(currentUnknownChunk);
     } else if (currentKnownChunk) {
       // Check if this line might be starting an unknown section within known content
       if (!SECTION_PATTERNS.find((p) => p.regex.test(line)) && looksLikeUnknownHeading(line) && currentKnownChunk.lines.length > 0) {
@@ -199,6 +203,7 @@ export function parseDocumentDeterministically(rawText: string): DeterministicPa
         currentKnownChunk = null;
         if (currentUnknownChunk) unknownSectionChunks.push(currentUnknownChunk);
         currentUnknownChunk = { heading: line, lines: [] };
+        sequence.push(currentUnknownChunk);
       } else {
         currentKnownChunk.lines.push(line);
       }
@@ -207,6 +212,7 @@ export function parseDocumentDeterministically(rawText: string): DeterministicPa
         // New unknown section heading
         unknownSectionChunks.push(currentUnknownChunk);
         currentUnknownChunk = { heading: line, lines: [] };
+        sequence.push(currentUnknownChunk);
       } else {
         currentUnknownChunk.lines.push(line);
       }
@@ -279,6 +285,28 @@ export function parseDocumentDeterministically(rawText: string): DeterministicPa
       content: us.lines.join("\n"),
     }));
   }
+
+  // 5. Keep the uploaded CV's own heading for Skills, and its section order.
+  const skillsChunk = sectionChunks.find((c) => c.key === "skills");
+  if (
+    skillsChunk &&
+    skillsChunk.heading.length <= 60 &&
+    !skillsChunk.heading.includes("•") &&
+    !/^(?:skills|digital skills)$/i.test(skillsChunk.heading.trim())
+  ) {
+    candidateData.skillsTitle = skillsChunk.heading.trim();
+  }
+  const order: string[] = [];
+  for (const chunk of sequence) {
+    if ("key" in chunk) {
+      if (!order.includes(chunk.key as string)) order.push(chunk.key as string);
+    } else {
+      const idx = unknownSectionChunks.indexOf(chunk);
+      const custom = idx >= 0 ? candidateData.customSections?.[idx] : undefined;
+      if (custom) order.push(`custom_${custom.id}`);
+    }
+  }
+  if (order.length > 0) candidateData.sectionOrder = order;
 
   return {
     personal,
