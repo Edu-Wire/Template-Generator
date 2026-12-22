@@ -150,12 +150,22 @@ Return a single JSON object with this exact shape:
   "englishCertificate": {
     "examName": "IELTS or TOEFL or PTE or other",
     "score": "overall band/score e.g. 7.5",
-    "dateTaken": "...",
+    "dateTaken": "issue/test date as written",
     "listening": "subscore if present",
     "reading": "subscore if present",
     "writing": "subscore if present",
-    "speaking": "subscore if present"
+    "speaking": "subscore if present",
+    "cefrLevel": "CEFR level if present, e.g. C1",
+    "trfNumber": "Test Report Form number if present"
   },
+  "recommendations": [
+    {
+      "recommenderName": "name after 'Name:' verbatim",
+      "recommenderTitle": "designation / department verbatim",
+      "organization": "...",
+      "text": "the FULL recommendation letter verbatim, paragraphs separated by \\n\\n, INCLUDING any trailing 'Phone:' / 'Email:' contact lines"
+    }
+  ],
   "customSections": [
     {
       "title": "exact original heading from document verbatim",
@@ -208,6 +218,22 @@ PRESERVATION RULES:
 - If englishCertificate is not present, omit the entire field.
 
 Remember: Output RAW JSON only. Do not wrap in markdown or backticks.`;
+}
+
+/**
+ * The template prints `issuingBody` as extra bullet lines under the score list, so it must only hold
+ * genuinely extra lines. Drop it when it just repeats the exam name / heading the template already shows.
+ */
+export function sanitizeEnglishCertificate<T extends { examName?: string; issuingBody?: string }>(cert: T): T {
+  const body = cert.issuingBody?.trim();
+  if (!body) return { ...cert, issuingBody: undefined };
+  const norm = (v: string) => v.toLowerCase().replace(/[^a-z]/g, "");
+  const known = ["internationalenglishlanguagetestingsystem", "ielts", "testreportform", norm(cert.examName ?? "")];
+  const kept = body
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !known.includes(norm(l)));
+  return { ...cert, issuingBody: kept.length > 0 ? kept.join("\n") : undefined };
 }
 
 function parseJsonClean(text: string): Record<string, unknown> | null {
@@ -325,6 +351,7 @@ export async function classifyResumeWithAi(
         achievements: addIds(parsed.achievements),
         leadershipActivities: addIds(parsed.leadershipActivities),
         volunteering: addIds(parsed.volunteering),
+        recommendations: addIds(parsed.recommendations),
         languages: addIds(parsed.languages),
         skills: addIds(parsed.skills),
         hobbies: addIds(parsed.hobbies),
@@ -339,7 +366,7 @@ export async function classifyResumeWithAi(
         englishCertificate:
           parsed.englishCertificate &&
           typeof parsed.englishCertificate === "object"
-            ? (parsed.englishCertificate as DocumentData["englishCertificate"])
+            ? sanitizeEnglishCertificate(parsed.englishCertificate as NonNullable<DocumentData["englishCertificate"]>)
             : undefined,
         customSections: customSections.length > 0 ? customSections : undefined,
         sectionOrder,

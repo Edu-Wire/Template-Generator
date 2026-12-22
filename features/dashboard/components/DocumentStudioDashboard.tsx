@@ -72,6 +72,7 @@ import { documentReducer, type DocumentAction } from "@/features/document-genera
 import { ResumeImportModal } from "@/features/document-generator/components/ResumeImportModal";
 import { RearrangeSectionsModal } from "@/features/document-generator/components/RearrangeSectionsModal";
 import { docSectionsToHtml } from "../utils/docSectionsToHtml";
+import { sopHtmlToSections } from "../utils/sopHtmlToSections";
 import { parseLanguageSkillsInput } from "../utils/languageSkillsParser";
 import {
   processUnifiedMessage,
@@ -1025,6 +1026,9 @@ export function DocumentStudioDashboard() {
   const crmAutoOpenedRef = useRef<string | null>(null);
   const [fontSize, setFontSize] = useState<number>(11);
   const [zoomLevel, setZoomLevel] = useState<number>(100);
+  // Fit the A4 page to the editor area (sidebar open / small window) until the user picks a zoom.
+  const studioMainRef = useRef<HTMLElement | null>(null);
+  const zoomTouchedRef = useRef(false);
   const [isBold, setIsBold] = useState(false);
   const [isItalic, setIsItalic] = useState(false);
   const [isUnderline, setIsUnderline] = useState(false);
@@ -1252,12 +1256,23 @@ export function DocumentStudioDashboard() {
               const crmPersonal = resumeData.student.personal;
               setCvDocumentData((prev) => {
                 if (!prev) return prev;
+                // A photo the counsellor already framed (original + crop kept alongside it) wins over
+                // the CRM copy. Otherwise the CRM photo replaces the shown one, and the stale
+                // original/crop must go too — Reposition edits that original, so leaving it behind
+                // made the editor show a different picture from the CV.
+                const prevPersonal = prev.personal;
+                const userFramed = Boolean(prevPersonal?.photoSourceUrl || prevPersonal?.photoCrop);
+                const nextPhoto = userFramed
+                  ? prevPersonal?.photoUrl || crmPersonal.photoUrl
+                  : crmPersonal.photoUrl || prevPersonal?.photoUrl;
+                const photoChanged = nextPhoto !== prevPersonal?.photoUrl;
                 return {
                   ...prev,
                   personal: {
                     ...crmPersonal,
-                    ...prev.personal,
-                    photoUrl: crmPersonal.photoUrl || prev.personal?.photoUrl,
+                    ...prevPersonal,
+                    photoUrl: nextPhoto,
+                    ...(photoChanged ? { photoSourceUrl: undefined, photoCrop: undefined } : {}),
                   },
                 };
               });
@@ -5406,24 +5421,39 @@ export function DocumentStudioDashboard() {
   };
 
   // Tiptap Content & Formatting Listeners
+  const hasStudioMain = Boolean(editableDocContent);
+  useEffect(() => {
+    const el = studioMainRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const A4_PX = 794;
+    const fit = () => {
+      if (zoomTouchedRef.current) return;
+      const cs = window.getComputedStyle(el);
+      const avail = el.clientWidth - parseFloat(cs.paddingLeft || "0") - parseFloat(cs.paddingRight || "0");
+      if (avail <= 0) return;
+      const pct = Math.floor(((avail / A4_PX) * 100) / 5) * 5;
+      setZoomLevel(Math.min(100, Math.max(50, pct)));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasStudioMain, isSidebarCollapsed]);
+
   const handleTiptapUpdate = (html: string, wordCount: number) => {
     setTiptapHtml(html);
-    if (editableDocContent) {
-      const updatedSections =
-        editableDocContent.docType === "COVER_LETTER"
-          ? syncCoverLetterHtmlToSections(html, editableDocContent.sections)
-          : editableDocContent.sections;
-      setEditableDocContent((prev) =>
-        prev
-          ? {
-            ...prev,
-            wordCount,
-            rawHtml: html,
-            sections: updatedSections,
-          }
-          : prev
-      );
-    }
+    // Always derive from the latest state (`prev`), never from this render's closure: programmatic
+    // setContent() calls (e.g. switching the SOP's program/university) fire this handler with a
+    // closure from before the switch, and writing its old `sections` back made the PDF export
+    // print the previous university while the editor showed the new one.
+    setEditableDocContent((prev) => {
+      if (!prev) return prev;
+      const sections =
+        prev.docType === "COVER_LETTER"
+          ? syncCoverLetterHtmlToSections(html, prev.sections)
+          : prev.sections;
+      return { ...prev, wordCount, rawHtml: html, sections };
+    });
   };
 
   const handleFormatChange = (state: FormattingState) => {
@@ -5689,6 +5719,16 @@ export function DocumentStudioDashboard() {
       return { pdfBase64: generated.pdfBase64, fileName: generated.filename };
     }
 
+    // The SOP PDF must match the editor: typed edits live only in the editor HTML (the stored
+    // sections are never updated from it), so build the paragraphs from the live text.
+    const liveSopSections =
+      editableDocContent.docType === "SOP"
+        ? sopHtmlToSections(
+            tiptapEditor ? tiptapEditor.getHTML() : editableDocContent.rawHtml || tiptapHtml
+          )
+        : null;
+    const exportSections = liveSopSections ?? editableDocContent.sections;
+
     const response = await fetch("/api/export/pdf", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -5697,7 +5737,7 @@ export function DocumentStudioDashboard() {
         studentName: editableDocContent.studentName,
         studentId: editableDocContent.studentId,
         documentType: editableDocContent.docType,
-        sections: editableDocContent.sections.map((s) => ({
+        sections: exportSections.map((s) => ({
           title: s.heading || "",
           content: s.content || "",
         })),
@@ -7871,10 +7911,10 @@ export function DocumentStudioDashboard() {
             </aside>
 
             {/* ── Main Canvas Area & Floating Toolbar ─────────────────────────── */}
-            <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-6 flex flex-col items-center bg-[#F8FAFC] relative w-full">
+            <main ref={studioMainRef} className="@container flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-6 flex flex-col items-center bg-[#F8FAFC] relative w-full">
               {/* Floating Toolbar with 100% Dynamic Controls (Excluded from Resume/CV interface) */}
               {editableDocContent && (
-                <div className="sticky top-2.5 z-20 w-full max-w-full lg:w-fit mx-auto rounded-2xl lg:rounded-full bg-white shadow-[0_4px_20px_rgba(15,23,42,0.08)] border border-slate-200/90 px-2.5 sm:px-4 py-1.5 flex flex-wrap lg:flex-nowrap items-center gap-1.5 sm:gap-2 select-none mb-3.5 shrink-0 no-print justify-center">
+                <div className="sticky top-2.5 z-20 w-full max-w-full @min-[1160px]:w-fit mx-auto rounded-2xl @min-[1160px]:rounded-full bg-white shadow-[0_4px_20px_rgba(15,23,42,0.08)] border border-slate-200/90 px-2.5 sm:px-4 py-1.5 flex flex-wrap @min-[1160px]:flex-nowrap items-center gap-1.5 sm:gap-2 select-none mb-3.5 shrink-0 no-print justify-center">
                   {/* Chatbot Image Trigger Button (replaces AI Tools) */}
                   {isSidebarCollapsed && (
                     <>
@@ -9255,7 +9295,7 @@ export function DocumentStudioDashboard() {
               <div className="flex items-center gap-1 sm:gap-2">
                 <button
                   type="button"
-                  onClick={() => setZoomLevel((z) => Math.max(50, z - 5))}
+                  onClick={() => { zoomTouchedRef.current = true; setZoomLevel((z) => Math.max(50, z - 5)); }}
                   className="w-6 h-6 flex items-center justify-center rounded hover:bg-slate-100 text-slate-600 hover:text-slate-900 cursor-pointer font-bold text-xs"
                   title="Zoom out"
                   aria-label="Zoom out"
@@ -9268,13 +9308,13 @@ export function DocumentStudioDashboard() {
                   max="150"
                   step="5"
                   value={zoomLevel}
-                  onChange={(e) => setZoomLevel(Number(e.target.value))}
+                  onChange={(e) => { zoomTouchedRef.current = true; setZoomLevel(Number(e.target.value)); }}
                   className="w-14 sm:w-24 h-1 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
                   aria-label="Document zoom percentage"
                 />
                 <button
                   type="button"
-                  onClick={() => setZoomLevel((z) => Math.min(150, z + 5))}
+                  onClick={() => { zoomTouchedRef.current = true; setZoomLevel((z) => Math.min(150, z + 5)); }}
                   className="w-6 h-6 flex items-center justify-center rounded hover:bg-slate-100 text-slate-600 hover:text-slate-900 cursor-pointer font-bold text-xs"
                   title="Zoom in"
                   aria-label="Zoom in"

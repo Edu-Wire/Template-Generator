@@ -343,7 +343,24 @@ function extractSanitizedPageText(pageEl: HTMLElement): string {
     '[data-html2canvas-ignore="true"], [data-no-print="true"], [data-pdf-ignore="true"], button'
   );
   elementsToStrip.forEach((el) => el.remove());
-  return clone.innerText || "";
+
+  // `innerText` on a detached node falls back to `textContent`, which has no line breaks between
+  // blocks ("…7739736690Email address: …comHome: …"). That flattened text is what re-import reads
+  // back, so it corrupted phone/email/sections. Attach the clone off-screen so the browser applies
+  // layout and emits real line breaks.
+  const host = pageEl.ownerDocument.createElement("div");
+  host.setAttribute("aria-hidden", "true");
+  host.style.cssText =
+    "position:fixed;left:-100000px;top:0;width:794px;pointer-events:none;opacity:0;";
+  clone.style.transform = "none";
+  clone.style.width = "794px";
+  host.appendChild(clone);
+  pageEl.ownerDocument.body.appendChild(host);
+  try {
+    return (clone.innerText || clone.textContent || "").replace(/\n{3,}/g, "\n\n");
+  } finally {
+    host.remove();
+  }
 }
 
 /**
@@ -688,11 +705,13 @@ export async function generateDocumentPdf(
       // 5a. Embed sanitized, selectable text layer positioned across the page for ATS & copy-paste
       const pageText = extractSanitizedPageText(pageEl);
       if (pageText.trim()) {
-        pdf.setFontSize(9.5);
+        // Hidden (white, under the page image) layer: keep it compact so that, now that every
+        // block is its own line, a dense page's text is not cut off at the bottom.
+        pdf.setFontSize(5);
         pdf.setTextColor(255, 255, 255);
         const lines = pdf.splitTextToSize(pageText, A4_W_MM - 18.1);
-        const lineHeightMm = 4.2;
-        let curY = 12;
+        const lineHeightMm = 2.2;
+        let curY = 8;
         for (const line of lines) {
           if (curY > A4_H_MM - 12) break;
           pdf.text(line, 9.2, curY);

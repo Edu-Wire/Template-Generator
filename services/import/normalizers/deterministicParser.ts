@@ -12,7 +12,17 @@ import type { DocumentData, PersonalDetails, SkillEntry, LanguageEntry, CustomSe
 import { generateId } from "@/lib/generateId";
 
 const EMAIL_REGEX = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,7}\b/g;
-const PHONE_REGEX = /(?:\+?\d{1,3}[-.\s]?)?(?:\(?\d{2,4}\)?[-.\s]?)?\d{3,5}[-.\s]?\d{4,6}/g;
+/**
+ * Flattened PDF text can glue the next label onto an address ("a@b.comHome: …"). Cut at the first
+ * well-known TLD that is directly followed by a capital letter.
+ */
+export function cleanEmail(raw: string | undefined): string | undefined {
+  if (!raw) return raw;
+  const m = raw.match(/^(.+?@[A-Za-z0-9-]+(?:\.[a-z0-9-]+)*?\.(?:com|org|net|edu|gov|info|biz|io|co|ac|in|uk|it|de|fr|us|ca|au))(?=[A-Z]|$)/);
+  return m ? m[1] : raw;
+}
+
+const PHONE_REGEX = /(?:\(?\+?\d{1,3}\)?[-.\s]?)?(?:\(?\d{2,4}\)?[-.\s]?)?\d{3,5}[-.\s]?\d{4,6}/g;
 const URL_REGEX = /\b(?:https?:\/\/|www\.)[^\s/$.?#].[^\s]*/gi;
 
 const SECTION_PATTERNS: { key: keyof DocumentData; regex: RegExp }[] = [
@@ -109,7 +119,7 @@ export function parseDocumentDeterministically(rawText: string): DeterministicPa
 
   const emails = headerBlock.match(EMAIL_REGEX);
   if (emails && emails.length > 0) {
-    personal.email = emails[0];
+    personal.email = cleanEmail(emails[0]);
   }
 
   // Digits inside links (e.g. linkedin.com/in/name-960022205) are not phone numbers

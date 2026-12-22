@@ -1410,7 +1410,8 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
   async function executeDownloadDocx() {
     const sectionsPayload = sections.map((s) => ({
       title: s.title,
-      content: sectionContents[s.id] ?? s.content,
+      // Same rendering the preview uses, so the export names the currently selected program/university.
+      content: interpolate(sectionContents[s.id] ?? s.content, ctx),
     }));
 
     try {
@@ -1447,7 +1448,8 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
   async function executeDownloadVectorPdf() {
     const sectionsPayload = sections.map((s) => ({
       title: s.title,
-      content: sectionContents[s.id] ?? s.content,
+      // Same rendering the preview uses, so the export names the currently selected program/university.
+      content: interpolate(sectionContents[s.id] ?? s.content, ctx),
     }));
 
     try {

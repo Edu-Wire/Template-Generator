@@ -14,7 +14,7 @@ const HEADINGS: Record<string, string> = {
   volunteering: "VOLUNTEER(?:ING| EXPERIENCE)|COMMUNITY SERVICE",
   languages: "LANGUAGE SKILLS|LANGUAGES",
   englishCertificate: "IELTS|TOEFL|PTE|ENGLISH LANGUAGE (?:TEST|CERTIFICATE)[A-Z ]*|INTERNATIONAL ENGLISH LANGUAGE TESTING SYSTEM",
-  skills: "SKILLS|KEY SKILLS|TECHNICAL SKILLS",
+  skills: "(?<!LANGUAGE\\s)(?:SKILLS|KEY SKILLS|TECHNICAL SKILLS)",
   hobbies: "HOBBIES[A-Z &]*|INTERESTS",
   academicInterests: "ACADEMIC INTERESTS|RESEARCH INTERESTS",
   recommendations: "RECOMMENDATIONS|REFERENCES",
@@ -52,8 +52,9 @@ export function deriveOrderFromText(rawText: string, data: DocumentData, fallbac
   add("volunteering", has(data.volunteering));
   add("languages", has(data.languages) || has(data.motherTongue));
   add("englishCertificate", has(data.englishCertificate));
-  add("skills", has(data.skills), data.skillsTitle ? `${esc(data.skillsTitle)}|${HEADINGS.skills}` : HEADINGS.skills);
+  add("skills", has(data.skills), data.skillsTitle ? `(?<!LANGUAGE\\s)(?:${esc(data.skillsTitle)})|${HEADINGS.skills}` : HEADINGS.skills);
   add("hobbies", has(data.hobbies));
+  add("recommendations", has(data.recommendations));
   add("declaration", has(data.declaration));
   for (const c of data.customSections ?? []) add(`custom_${c.id}`, true, esc(c.title.trim()));
 
