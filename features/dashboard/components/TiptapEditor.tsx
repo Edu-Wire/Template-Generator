@@ -90,6 +90,8 @@ export function TiptapEditor({
         heading: {
           levels: [1, 2, 3],
         },
+        // StarterKit v3 bundles Underline; CustomUnderline below replaces it (avoids the duplicate warning).
+        underline: false,
       }),
       CustomUnderline,
       TextAlign.configure({
