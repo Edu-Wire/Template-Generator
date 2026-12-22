@@ -7834,7 +7834,7 @@ export function DocumentStudioDashboard() {
             <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-6 flex flex-col items-center bg-[#F8FAFC] relative w-full">
               {/* Floating Toolbar with 100% Dynamic Controls (Excluded from Resume/CV interface) */}
               {editableDocContent && (
-                <div className="sticky top-2.5 z-20 w-full max-w-full lg:w-fit mx-auto rounded-2xl lg:rounded-full bg-white shadow-[0_4px_20px_rgba(15,23,42,0.08)] border border-slate-200/90 px-2.5 sm:px-4 py-1.5 flex flex-wrap lg:flex-nowrap items-center gap-1.5 sm:gap-2 select-none mb-3.5 shrink-0 no-print justify-center">
+                <div className="sticky top-2.5 z-20 w-fit max-w-full mx-auto rounded-2xl bg-white shadow-[0_4px_20px_rgba(15,23,42,0.08)] border border-slate-200/90 px-2.5 sm:px-4 py-1.5 flex flex-wrap items-center gap-1.5 sm:gap-2 select-none mb-3.5 shrink-0 no-print justify-center">
                   {/* Chatbot Image Trigger Button (replaces AI Tools) */}
                   {isSidebarCollapsed && (
                     <>

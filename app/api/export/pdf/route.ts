@@ -458,9 +458,36 @@ export async function POST(req: NextRequest) {
       // SOP follows the approved sample: salutation, plain justified paragraphs (no per-section
       // headings), then "Yours sincerely," and the bold student name.
       const sopBodyFont = isSop ? "helvetica" : "times";
-      const sopBodyFontSize = isSop ? 10.5 : 10;
-      const sopLineHeight = isSop ? 5.0 : 4.6;
-      const sopParaGap = isSop ? 4.0 : 3.5;
+      let sopBodyFontSize = isSop ? 10.5 : 10;
+      let sopLineHeight = isSop ? 5.0 : 4.6;
+      let sopParaGap = isSop ? 4.0 : 3.5;
+
+      if (isSop) {
+        // The SOP must fit on ONE page: shrink the type step by step until the whole letter fits.
+        const sopParas = sections.flatMap((s) =>
+          cleanTextForPdf(s.content || "")
+            .split(/\n+/)
+            .filter(Boolean)
+            .map((p) => polishSopText(p))
+        );
+        const available = pageHeight - topMargin - (margin + 5);
+        for (let size = 10.5; size >= 7.5; size -= 0.25) {
+          const lh = size * (5.0 / 10.5);
+          const gap = size * (4.0 / 10.5);
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(size);
+          const bodyLines = sopParas.reduce(
+            (n, p) => n + (doc.splitTextToSize(p, printableWidth) as string[]).length,
+            0
+          );
+          const needed =
+            11 + (lh + gap) + bodyLines * lh + sopParas.length * gap + (lh * 2 + 4);
+          sopBodyFontSize = size;
+          sopLineHeight = lh;
+          sopParaGap = gap;
+          if (needed <= available) break;
+        }
+      }
 
       if (isSop) {
         doc.setFont(sopBodyFont, "normal");

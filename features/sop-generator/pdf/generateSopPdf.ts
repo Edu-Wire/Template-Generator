@@ -126,59 +126,17 @@ export async function generateSopPdf(
   // Calculate A4 page height in canvas pixel units (ratio 297 / 210)
   const pageHeightPx = Math.floor(canvas.width * (A4_H_MM / A4_W_MM));
 
-  // If the document fits inside 1 A4 page, output exactly 1 page
-  if (canvas.height <= pageHeightPx + 30) {
+  // Always output exactly 1 page: if the letter runs taller than A4, shrink it uniformly
+  // to fit the page height and centre it horizontally.
+  {
     const imgData = canvas.toDataURL("image/jpeg", 0.98);
-    pdf.addImage(imgData, "JPEG", 0, 0, A4_W_MM, A4_H_MM);
+    const fit = Math.min(1, pageHeightPx / canvas.height);
+    const drawW = A4_W_MM * fit;
+    const drawH = (canvas.height / canvas.width) * A4_W_MM * fit;
+    pdf.addImage(imgData, "JPEG", (A4_W_MM - drawW) / 2, 0, drawW, Math.min(drawH, A4_H_MM));
     const filename = buildSopFilename(options);
     const pdfBase64 = pdf.output("datauristring");
     pdf.save(filename);
     return { filename, pdfBase64 };
   }
-
-  // Multi-page slicing for longer documents if ever needed
-  let remainingHeightPx = canvas.height;
-  let currentTopPx = 0;
-  let pageIndex = 0;
-
-  while (remainingHeightPx > 0) {
-    if (pageIndex > 0) {
-      pdf.addPage("a4", "portrait");
-    }
-
-    const sliceHeightPx = Math.min(pageHeightPx, remainingHeightPx);
-
-    const sliceCanvas = document.createElement("canvas");
-    sliceCanvas.width = canvas.width;
-    sliceCanvas.height = pageHeightPx;
-    const ctx = sliceCanvas.getContext("2d");
-
-    if (ctx) {
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
-      ctx.drawImage(
-        canvas,
-        0,
-        currentTopPx,
-        canvas.width,
-        sliceHeightPx,
-        0,
-        0,
-        canvas.width,
-        sliceHeightPx
-      );
-    }
-
-    const imgData = sliceCanvas.toDataURL("image/jpeg", 0.95);
-    pdf.addImage(imgData, "JPEG", 0, 0, A4_W_MM, A4_H_MM);
-
-    currentTopPx += sliceHeightPx;
-    remainingHeightPx -= sliceHeightPx;
-    pageIndex++;
-  }
-
-  const filename = buildSopFilename(options);
-  const pdfBase64 = pdf.output("datauristring");
-  pdf.save(filename);
-  return { filename, pdfBase64 };
 }

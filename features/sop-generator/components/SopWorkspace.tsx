@@ -1462,7 +1462,6 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
             validation,
             isAlignmentBlocked,
             isAlignmentUnknown,
-            requireAiLetter: true,
             alignmentDetail: isAlignmentUnknown
               ? describeAlignmentUnknown(alignmentResult, fallbackQualifications, targetProgram?.course || ctx.destination.course)
               : undefined,
@@ -1535,7 +1534,7 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
           studentId: selectedStudentId || undefined,
           documentType: activeDocumentType,
           sections: buildExportSections(),
-          maxPages: 3,
+          maxPages: 1,
         }),
       });
       if (!res.ok) throw new Error("Failed to generate the PDF");
@@ -1965,7 +1964,7 @@ export function SopWorkspace({ initialDraft }: SopWorkspaceProps = {}) {
                 currentWordCount={totalWordCount}
                 maxWords={isUniversitySop ? 1000 : 650}
                 currentPage={1}
-                maxPages={isUniversitySop ? 2 : 1}
+                maxPages={1}
                 onAskAi={(prompt) => handleRunTargetedAi(prompt)}
                 isAiLoading={isFloatingAiLoading || regeneratingSectionId !== null}
                 onBold={() => {

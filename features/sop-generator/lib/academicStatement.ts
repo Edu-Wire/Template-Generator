@@ -43,7 +43,7 @@ export function formatScore(score: string | undefined, gradingScale?: string): s
 }
 
 export function hasUnverifiedScale(ctx: StudentDocumentContext): boolean {
-  const score = ctx.academics.percentage?.trim();
+  const score = ctx.academics?.percentage?.trim();
   return Boolean(score) && formatScore(score, ctx.academics.gradingScale) === "";
 }
 
@@ -52,7 +52,7 @@ function join(parts: string[]): string {
 }
 
 export function buildAcademicLead(ctx: StudentDocumentContext, now: Date = new Date()): string {
-  const { latestQualification: q, institution: inst, completionYear } = ctx.academics;
+  const { latestQualification: q, institution: inst, completionYear } = ctx.academics ?? {};
   if (!q?.trim() || !inst?.trim()) return "";
   return isOngoing(completionYear, now)
     ? `Currently pursuing my ${q} at ${inst}, `
@@ -61,6 +61,7 @@ export function buildAcademicLead(ctx: StudentDocumentContext, now: Date = new D
 
 export function buildAcademicStatement(ctx: StudentDocumentContext, now: Date = new Date()): string {
   const a = ctx.academics;
+  if (!a) return "";
   const q = a.latestQualification?.trim();
   if (!q) return "";
   const inst = a.institution?.trim();
