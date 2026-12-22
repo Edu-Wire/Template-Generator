@@ -1056,7 +1056,7 @@ export function EuropassTemplate({
           return slice.length > 0 ? (
             <SkillsSection
               entries={slice}
-              title={item.title || skillsHeading}
+              title={item.title}
               isInteractive={isInteractive}
               onAdd={addSkill}
               onUpdate={updateSkill}
@@ -1083,13 +1083,43 @@ export function EuropassTemplate({
           ) : null;
         }
         case "recommendations": {
-          const slice = recommendations.slice(
-            item.startIndex ?? 0,
-            item.endIndex ?? recommendations.length
-          );
+          let slice: typeof recommendations;
+          let continuesLetter = false;
+          if (
+            item.splitEntryIndex !== undefined &&
+            item.bulletSplitCount !== undefined &&
+            item.splitPart !== undefined
+          ) {
+            const splitIdx = item.splitEntryIndex;
+            const n = item.bulletSplitCount;
+            const target = recommendations[splitIdx];
+            // Same order the section renders: paragraphs first, then contact lines.
+            const lines = (target?.text ?? "").split("\n").filter((l) => l.trim().length > 0);
+            const isContact = (l: string) =>
+              l.startsWith("Email:") || l.startsWith("Link:") || l.startsWith("Phone number:");
+            const ordered = [...lines.filter((l) => !isContact(l)), ...lines.filter(isContact)];
+            if (item.splitPart === 1) {
+              slice = [
+                ...recommendations.slice(item.startIndex ?? 0, splitIdx),
+                { ...target, text: ordered.slice(0, n).join("\n") },
+              ];
+            } else {
+              continuesLetter = true;
+              slice = [
+                { ...target, text: ordered.slice(n).join("\n") },
+                ...recommendations.slice(splitIdx + 1, item.endIndex ?? recommendations.length),
+              ];
+            }
+          } else {
+            slice = recommendations.slice(
+              item.startIndex ?? 0,
+              item.endIndex ?? recommendations.length
+            );
+          }
           return slice.length > 0 ? (
             <RecommendationsSection
               entries={slice}
+              hideFirstEntryHeader={continuesLetter}
               title={item.title}
               isInteractive={isInteractive}
               onAdd={addRecommendation}
@@ -1191,7 +1221,7 @@ export function EuropassTemplate({
     // A4 height is 297mm. Padding is 10mm top + 12mm bottom = 22mm.
     // Usable height inside padding: 275mm (~1039.4px at 96 DPI).
     // Reserve safety buffer to account for sub-pixel text rendering and avoid clipping.
-    const PAGE_SAFETY_BUFFER = 12;
+    const PAGE_SAFETY_BUFFER = 6;
     const A4_USABLE_HEIGHT_PX = 275 * (96 / 25.4) - PAGE_SAFETY_BUFFER;
     const pageContentEl = container.querySelector(
       "[data-measure-page]"
@@ -1279,7 +1309,14 @@ export function EuropassTemplate({
         ) as HTMLElement | null;
         if (!entryEl) return null;
 
-        const bulletEls = entryEl.querySelectorAll<HTMLElement>(`.${styles.bulletItem}`);
+        // Recommendation letters split between paragraphs (read-only layout only:
+        // the inline editor shows the whole text, so it must not be sliced).
+        if (secKey === "recommendations" && isInteractive) return null;
+        const bulletEls = entryEl.querySelectorAll<HTMLElement>(
+          secKey === "recommendations"
+            ? `.${styles.recommendationParagraph}, .${styles.recommendationContactRow}`
+            : `.${styles.bulletItem}`
+        );
         if (bulletEls.length < 2) return null;
 
         const bulletHeights = Array.from(bulletEls).map((b) => getElementHeightWithMargins(b));

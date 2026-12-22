@@ -40,6 +40,10 @@ import { buildFlatSectionsFromCv } from "@/features/dashboard/utils/documentStud
 import { ResumeEditDrawer } from "./ResumeEditDrawer";
 import { AddContentModal } from "./AddContentModal";
 import { RearrangeSectionsModal } from "./RearrangeSectionsModal";
+import {
+  SECTION_EDITOR_OPEN_EVENT,
+  type SectionEditorOpenDetail,
+} from "@/templates/europass/sections/PendingSectionForm";
 import { ResumeSectionsDrawer } from "./ResumeSectionsDrawer";
 import { AcademicProfileProvider } from "../context/AcademicProfileContext";
 import { ResumeContextPanel } from "./ResumeContextPanel";
@@ -363,6 +367,22 @@ function GeneratorLayout() {
     addHobby,
     addRecommendation,
   ]);
+
+  // The pencil / "+" on a section heading in the inline canvas fires this event.
+  // Open the section's edit drawer (and add a blank entry for "+").
+  useEffect(() => {
+    function onSectionEditorOpen(e: Event) {
+      const detail = (e as CustomEvent<SectionEditorOpenDetail>).detail;
+      if (!detail?.sectionId) return;
+      setSelectedSectionId(detail.sectionId);
+      if (detail.mode === "add" && REPEATABLE_SECTION_IDS.includes(detail.sectionId)) {
+        handleAddRepeatableEntry(detail.sectionId);
+      }
+      setIsEditDrawerOpen(true);
+    }
+    window.addEventListener(SECTION_EDITOR_OPEN_EVENT, onSectionEditorOpen);
+    return () => window.removeEventListener(SECTION_EDITOR_OPEN_EVENT, onSectionEditorOpen);
+  }, [handleAddRepeatableEntry]);
 
   const handleRemoveSection = useCallback((secId: string) => {
     const customEntry = findCustomSection(data, secId);

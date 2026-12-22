@@ -344,13 +344,13 @@ export function ResumeWorkspaceHeader({
           )}
 
           {/* Clean breadcrumb */}
-          <nav aria-label="Breadcrumb" className="hidden lg:flex items-center gap-1.5 text-xs text-slate-400 flex-shrink-0">
+          <nav aria-label="Breadcrumb" className="hidden min-[1900px]:flex items-center gap-1.5 text-xs text-slate-400 flex-shrink-0">
             <span className="hover:text-slate-600 transition-colors">Documents</span>
             <span className="text-slate-300">/</span>
             <span className="text-slate-700 font-semibold">Resume</span>
           </nav>
 
-          <div className="hidden lg:block h-3.5 w-px bg-slate-200 mx-0.5 flex-shrink-0" />
+          <div className="hidden min-[1900px]:block h-3.5 w-px bg-slate-200 mx-0.5 flex-shrink-0" />
 
           {/* Candidate Persona Badge (Loaded) or Select Student (Unloaded) */}
           {isStudentLoaded ? (
@@ -460,7 +460,7 @@ export function ResumeWorkspaceHeader({
               title="Import existing resume (PDF / DOCX)"
             >
               <UploadCloudIcon className="w-3.5 h-3.5 text-slate-500" />
-              <span>Import CV</span>
+              <span className="hidden min-[1900px]:inline">Import CV</span>
             </button>
           )}
         </div>
@@ -567,7 +567,7 @@ export function ResumeWorkspaceHeader({
               title="Add a section to the resume"
             >
               <PlusIcon className="w-3.5 h-3.5 text-[#096491]" />
-              <span className="hidden sm:inline">Add Content</span>
+              <span className="hidden min-[1900px]:inline">Add Content</span>
             </button>
           )}
 
@@ -581,7 +581,7 @@ export function ResumeWorkspaceHeader({
               title="Rearrange section order"
             >
               <ArrowsUpDownIcon className="w-3.5 h-3.5 text-slate-400" />
-              <span className="hidden md:inline">Rearrange</span>
+              <span className="hidden min-[1900px]:inline">Rearrange</span>
             </button>
           )}
 
@@ -595,7 +595,7 @@ export function ResumeWorkspaceHeader({
               title="View and navigate all resume sections"
             >
               <ListBulletIcon className="w-3.5 h-3.5 text-slate-400" />
-              <span className="hidden sm:inline">Sections</span>
+              <span className="hidden min-[1900px]:inline">Sections</span>
               <span className="px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/70">
                 {effectiveActiveSections}
               </span>
@@ -689,7 +689,7 @@ export function ResumeWorkspaceHeader({
               type="button"
               id="resume-drafts-btn"
               onClick={onOpenDrafts}
-              className="h-8 px-2.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors shadow-2xs flex items-center gap-1.5 cursor-pointer flex-shrink-0"
+              className="hidden min-[1900px]:flex h-8 px-2.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors shadow-2xs items-center gap-1.5 cursor-pointer flex-shrink-0"
               title="Open saved drafts"
             >
               <span>Drafts</span>
@@ -715,7 +715,7 @@ export function ResumeWorkspaceHeader({
               title="Toggle student & target application context drawer"
             >
               <InfoIcon className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Context</span>
+              <span className="hidden min-[1900px]:inline">Context</span>
               {hasAdvisory && (
                 <span
                   id="resume-header-alignment-indicator"

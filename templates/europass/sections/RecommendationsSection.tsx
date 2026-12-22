@@ -8,6 +8,8 @@ import { RecommendationInlineForm } from "../components/EuropassSectionEditors";
 interface RecommendationsSectionProps {
   entries?: RecommendationEntry[];
   part?: 1 | 2;
+  /** Continuation of a letter split across pages: skip the first entry's name row. */
+  hideFirstEntryHeader?: boolean;
   title?: string;
   isInteractive?: boolean;
   onAdd?: (entry: Omit<RecommendationEntry, "id">) => void;
@@ -66,6 +68,7 @@ function renderContactLine(line: string) {
 export const RecommendationsSection = memo(function RecommendationsSection({
   entries = [],
   part,
+  hideFirstEntryHeader = false,
   title,
   isInteractive = false,
   onAdd,
@@ -130,7 +133,7 @@ export const RecommendationsSection = memo(function RecommendationsSection({
           >
             
 
-            {(isInteractive || recEntry.recommenderName || recEntry.recommenderTitle) && (
+            {!(hideFirstEntryHeader && recIdx === 0) && (isInteractive || recEntry.recommenderName || recEntry.recommenderTitle) && (
               <div className={styles.recommenderMeta}>
                 <span className={styles.recommenderNameLabel}>Name:</span>{" "}
                 {isInteractive && onUpdate ? (

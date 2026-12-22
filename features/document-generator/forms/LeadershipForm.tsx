@@ -21,7 +21,7 @@ export function LeadershipForm() {
   return (
     <div className="space-y-3 pt-2">
       {entries.length === 0 && (
-        <EmptyState message='No activities yet. Click "Add Activity" below.' />
+        <EmptyState message='No activities yet. e.g. Class Representative, Sports Captain, Club President. Click "Add Activity" below, or skip this optional section.' />
       )}
 
       {entries.map((entry, idx) => (
