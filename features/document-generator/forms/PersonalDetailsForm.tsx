@@ -5,6 +5,8 @@ import { useDocumentState } from "../hooks/useDocumentState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PhotoCropModal } from "../photo/PhotoCropModal";
+import { PhotoRepositionModal } from "../components/PhotoRepositionModal";
+import { DEFAULT_PHOTO_CROP } from "../utils/photoCrop";
 import { StringListField } from "./shared";
 
 export function PersonalDetailsForm() {
@@ -16,6 +18,8 @@ export function PersonalDetailsForm() {
   /** The raw HTMLImageElement loaded from the user's selected file. */
   const [pendingImg, setPendingImg] = useState<HTMLImageElement | null>(null);
   const [cropOpen, setCropOpen] = useState(false);
+  /** Reposition re-crops the photo already on the CV instead of asking for a new file. */
+  const [repositionOpen, setRepositionOpen] = useState(false);
 
   // Clean up the object URL when it's no longer needed
   const pendingObjUrl = useRef<string | null>(null);
@@ -62,7 +66,8 @@ export function PersonalDetailsForm() {
   // ── Modal callbacks ───────────────────────────────────────────────────────
 
   function handleCropApply(dataUri: string) {
-    setPersonal({ photoUrl: dataUri });
+    // Reset the stored original/crop so a later Reposition starts from this new photo.
+    setPersonal({ photoUrl: dataUri, photoSourceUrl: undefined, photoCrop: undefined });
     setCropOpen(false);
     // Clean up object URL — the data-URI is now stored in state
     if (pendingObjUrl.current) {
@@ -83,7 +88,7 @@ export function PersonalDetailsForm() {
   }
 
   function clearPhoto() {
-    setPersonal({ photoUrl: undefined });
+    setPersonal({ photoUrl: undefined, photoSourceUrl: undefined, photoCrop: undefined });
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
@@ -97,6 +102,23 @@ export function PersonalDetailsForm() {
           imgEl={pendingImg}
           onApply={handleCropApply}
           onCancel={handleCropCancel}
+        />
+      )}
+
+      {repositionOpen && (personal.photoSourceUrl || personal.photoUrl) && (
+        <PhotoRepositionModal
+          isOpen={repositionOpen}
+          sourceUrl={personal.photoSourceUrl || personal.photoUrl || ""}
+          initialCrop={personal.photoCrop ?? DEFAULT_PHOTO_CROP}
+          onSave={({ photoUrl, photoSourceUrl, photoCrop }) => {
+            setPersonal({ photoUrl, photoSourceUrl, photoCrop });
+            setRepositionOpen(false);
+          }}
+          onRemove={() => {
+            clearPhoto();
+            setRepositionOpen(false);
+          }}
+          onClose={() => setRepositionOpen(false)}
         />
       )}
 
@@ -140,7 +162,7 @@ export function PersonalDetailsForm() {
                   <span className="text-slate-300">·</span>
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={() => setRepositionOpen(true)}
                     className="text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
                   >
                     Reposition

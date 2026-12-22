@@ -21,8 +21,9 @@ import type { NormalizedStudentProfile } from "@/types/normalizedStudent";
 import { parsePdfBuffer } from "./parsers/pdfParser";
 import { parseDocxBuffer } from "./parsers/docxParser";
 import { extractPdfProfilePhoto } from "./parsers/pdfImageExtractor";
-import { parseDocumentDeterministically } from "./normalizers/deterministicParser";
+import { parseDocumentDeterministically, cleanEmail } from "./normalizers/deterministicParser";
 import { classifyResumeWithAi } from "./normalizers/aiResumeClassifier";
+import { normalizeRecommendationText } from "./normalizers/recommendationText";
 import { recoverLinks } from "./normalizers/linkRecovery";
 import { deriveOrderFromText } from "./normalizers/documentOrder";
 import { detectCrmConflicts } from "./normalizers/crmConflictDetector";
@@ -167,7 +168,7 @@ export async function processResumeUpload(
         ...deterministic.personal,
         ...(aiResult.data.personal || {}),
         // Prefer deterministic non-empty email/phone if AI missed them
-        email: deterministic.personal.email || aiResult.data.personal?.email,
+        email: cleanEmail(aiResult.data.personal?.email) || deterministic.personal.email,
         phone: deterministic.personal.phone || aiResult.data.personal?.phone,
         photoUrl:
           crmProfile?.personal?.photoUrl ||
@@ -188,6 +189,11 @@ export async function processResumeUpload(
       achievements: aiResult.data.achievements,
       leadershipActivities: aiResult.data.leadershipActivities,
       volunteering: aiResult.data.volunteering,
+      recommendations: aiResult.data.recommendations?.map((r) => ({
+        ...r,
+        recommenderName: r.recommenderName?.replace(/^\s*Name:\s*/i, "").trim(),
+        text: normalizeRecommendationText(r.text),
+      })),
       languages:
         aiResult.data.languages && aiResult.data.languages.length > 0
           ? aiResult.data.languages
@@ -221,6 +227,16 @@ export async function processResumeUpload(
       // Keep the heading the uploaded CV used for its skills section.
       skillsTitle: aiResult.data.skillsTitle || deterministic.candidateData.skillsTitle,
     };
+    // A recommendations section the AI also echoed as a custom section would render twice.
+    if (mergedData.recommendations?.length && mergedData.customSections?.length) {
+      const dropped = mergedData.customSections.filter((c) => /^\s*(recommendations?|references?|referees)\s*$/i.test(c.title));
+      if (dropped.length > 0) {
+        const ids = new Set(dropped.map((c) => `custom_${c.id}`));
+        mergedData.customSections = mergedData.customSections.filter((c) => !ids.has(`custom_${c.id}`));
+        mergedData.sectionOrder = mergedData.sectionOrder?.filter((k) => !ids.has(k));
+        if (!mergedData.sectionOrder?.includes("recommendations")) mergedData.sectionOrder?.push("recommendations");
+      }
+    }
     // The AI step drops URLs that are not in its schema; re-attach them from the raw text / PDF links.
     mergedData = recoverLinks(mergedData, rawText, annotationLinks);
     // The order the headings appear in the uploaded text is the order the CV should keep.
