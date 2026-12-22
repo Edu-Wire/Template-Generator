@@ -32,6 +32,8 @@ const SOURCE_LABEL: Record<SectionSource, { text: string; cls: string }> = {
   manual: { text: "Manual entry", cls: "bg-slate-100 text-slate-600 border-slate-200" },
   missing: { text: "Missing", cls: "bg-amber-50 text-amber-700 border-amber-200" },
 };
+// An empty section with no required fields is just optional, not a problem.
+const OPTIONAL_LABEL = { text: "Optional · empty", cls: "bg-slate-100 text-slate-500 border-slate-200" };
 
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5];
 
@@ -135,7 +137,7 @@ export function ResumeThreePanelWorkspace({
   const title = customEntry
     ? customEntry.title.trim() || "Untitled section"
     : RESUME_SECTION_METADATA[selectedSectionId]?.title ?? selectedSectionId;
-  const src = SOURCE_LABEL[status.source];
+  const src = status.source === "missing" && status.validity === "ok" ? OPTIONAL_LABEL : SOURCE_LABEL[status.source];
 
   function toggleHidden() {
     const cur = data.meta?.hiddenSections ?? [];

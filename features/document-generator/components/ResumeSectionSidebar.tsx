@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { DocumentData } from "@/types";
 import { getCompleteSectionOrder, findCustomSection } from "../lib/customSections";
 import type { GuidanceResult } from "../guidance/types";
@@ -147,6 +147,12 @@ export function ResumeSectionSidebar({
   const personalSection = sectionsList[0];
   const movableSections = sectionsList.slice(1);
   const filledMovableCount = movableSections.filter((s) => s.isFilled).length;
+  // Empty sections are tucked away by default so the list stays short.
+  // The section being edited always stays visible.
+  const [showEmpty, setShowEmpty] = useState(false);
+  const hiddenEmptyCount = movableSections.filter(
+    (s) => !s.isFilled && s.id !== selectedSectionId
+  ).length;
 
   if (isCollapsed) {
     return (
@@ -287,6 +293,7 @@ export function ResumeSectionSidebar({
 
           <ul className="space-y-0.5" role="listbox">
             {movableSections.map((section, idx) => {
+              if (!showEmpty && !section.isFilled && section.id !== selectedSectionId) return null;
               const isSelected = section.id === selectedSectionId;
               const orderNum = String(section.order).padStart(2, "0");
               const isFirstMovable = idx === 0;
@@ -389,6 +396,26 @@ export function ResumeSectionSidebar({
               );
             })}
           </ul>
+
+          {hiddenEmptyCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowEmpty((v) => !v)}
+              className="mt-1 w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100/70 cursor-pointer transition-colors"
+              aria-expanded={showEmpty}
+            >
+              {showEmpty ? "▾ Hide empty sections" : `▸ Show ${hiddenEmptyCount} empty / optional sections`}
+            </button>
+          )}
+          {showEmpty && hiddenEmptyCount === 0 && (
+            <button
+              type="button"
+              onClick={() => setShowEmpty(false)}
+              className="mt-1 w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              ▾ Hide empty sections
+            </button>
+          )}
         </div>
       </nav>
     </aside>
