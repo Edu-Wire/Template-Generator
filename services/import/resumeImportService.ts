@@ -212,18 +212,19 @@ export async function processResumeUpload(
       declaration:
         aiResult.data.declaration || deterministic.candidateData.declaration,
       // Preserve unknown sections as custom sections — never discard content.
-      // Prefer AI-detected customSections; fall back to deterministic unknown section chunks.
-      customSections:
-        aiResult.data.customSections && aiResult.data.customSections.length > 0
-          ? aiResult.data.customSections
-          : deterministic.candidateData.customSections && deterministic.candidateData.customSections.length > 0
-          ? deterministic.candidateData.customSections
-          : undefined,
+      // When the AI succeeds, "no custom sections" is a real answer. The deterministic guesses are
+      // only used when the AI could not read the resume.
+      customSections: aiResult.success
+        ? aiResult.data.customSections
+        : deterministic.candidateData.customSections,
       // Preserve original document section order
       sectionOrder:
         aiResult.data.sectionOrder && aiResult.data.sectionOrder.length > 0
           ? aiResult.data.sectionOrder
-          : deterministic.candidateData.sectionOrder,
+          : deterministic.candidateData.sectionOrder?.filter(
+              // The deterministic custom ids point at sections that are not used when the AI succeeds.
+              (k) => !aiResult.success || !k.startsWith("custom_")
+            ),
       // Keep the heading the uploaded CV used for its skills section.
       skillsTitle: aiResult.data.skillsTitle || deterministic.candidateData.skillsTitle,
     };

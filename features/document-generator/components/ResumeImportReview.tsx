@@ -453,7 +453,7 @@ export function ResumeImportReview({
                 {/* Dynamic section rows from sectionsSummary */}
                 {importResult.sectionsSummary
                   .filter((s) => s.sectionKey !== "personal")
-                  .map((section) => {
+                  .map((section, index) => {
                     const isDetected = section.status === "DETECTED" || section.status === "CONFLICT";
                     const isCustom = section.title.startsWith("Custom:");
                     const displayTitle = isCustom
@@ -462,7 +462,7 @@ export function ResumeImportReview({
 
                     return (
                       <div
-                        key={`${section.sectionKey}-${section.title}`}
+                        key={`${section.sectionKey}-${section.title}-${index}`}
                         className="px-4 py-3 flex items-center justify-between hover:bg-slate-50"
                       >
                         <div className="flex items-center gap-2">
