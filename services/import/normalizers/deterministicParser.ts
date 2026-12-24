@@ -171,6 +171,22 @@ export function parseDocumentDeterministically(rawText: string): DeterministicPa
     return false;
   }
 
+  /** Uses the neighbouring lines to rule out field labels, field values and entry titles. */
+  function isUnknownHeadingAt(index: number): boolean {
+    const line = allLines[index];
+    if (!looksLikeUnknownHeading(line)) return false;
+    // "Website:" is a field label; an ALL CAPS "PUBLICATIONS:" can still be a heading
+    if (line.endsWith(":") && line !== line.toUpperCase()) return false;
+    const previous = allLines[index - 1] ?? "";
+    // The value of the label above it ("Gender:" / "Male")
+    if (previous.endsWith(":") && previous !== previous.toUpperCase()) return false;
+    // The text of a list item whose bullet was extracted onto its own line
+    if (/^[▪•·●◦■□]$/.test(previous)) return false;
+    // An entry title directly above its "[ start – end ]" dates
+    if (/^\[.*\d{4}.*\]$/.test(allLines[index + 1] ?? "")) return false;
+    return true;
+  }
+
   // 2. Segment lines by section headings (known + unknown)
   const sectionChunks: SectionChunk[] = [];
   const unknownSectionChunks: UnknownSectionChunk[] = [];
@@ -179,7 +195,7 @@ export function parseDocumentDeterministically(rawText: string): DeterministicPa
   // Every chunk in the order it appears in the document (known and unknown interleaved).
   const sequence: Array<SectionChunk | UnknownSectionChunk> = [];
 
-  for (const line of allLines) {
+  for (const [index, line] of allLines.entries()) {
     // The candidate's name and contact lines (before any section starts) are header details, not sections
     if (!currentKnownChunk && !currentUnknownChunk) {
       if (line === personal.fullName || line.includes("@") || /https?:\/\/|www\./i.test(line)) {
@@ -187,7 +203,9 @@ export function parseDocumentDeterministically(rawText: string): DeterministicPa
         continue;
       }
     }
-    const matched = SECTION_PATTERNS.find((pattern) => pattern.regex.test(line));
+    // A list item ("•" / "Leadership Potential") is content even when it starts like a heading
+    const isListItem = /^[▪•·●◦■□]$/.test(allLines[index - 1] ?? "");
+    const matched = isListItem ? undefined : SECTION_PATTERNS.find((pattern) => pattern.regex.test(line));
 
     if (matched) {
       // Close any open chunks
@@ -200,14 +218,14 @@ export function parseDocumentDeterministically(rawText: string): DeterministicPa
         lines: [],
       };
       sequence.push(currentKnownChunk);
-    } else if (!currentKnownChunk && !currentUnknownChunk && looksLikeUnknownHeading(line)) {
+    } else if (!currentKnownChunk && !currentUnknownChunk && isUnknownHeadingAt(index)) {
       // Potential unknown section heading before any known section
       if (currentUnknownChunk) unknownSectionChunks.push(currentUnknownChunk);
       currentUnknownChunk = { heading: line, lines: [] };
       sequence.push(currentUnknownChunk);
     } else if (currentKnownChunk) {
       // Check if this line might be starting an unknown section within known content
-      if (!SECTION_PATTERNS.find((p) => p.regex.test(line)) && looksLikeUnknownHeading(line) && currentKnownChunk.lines.length > 0) {
+      if (!SECTION_PATTERNS.find((p) => p.regex.test(line)) && isUnknownHeadingAt(index) && currentKnownChunk.lines.length > 0) {
         // Could be an unknown sub-section — treat as new unknown chunk
         sectionChunks.push(currentKnownChunk);
         currentKnownChunk = null;
@@ -218,7 +236,7 @@ export function parseDocumentDeterministically(rawText: string): DeterministicPa
         currentKnownChunk.lines.push(line);
       }
     } else if (currentUnknownChunk) {
-      if (looksLikeUnknownHeading(line) && currentUnknownChunk.lines.length > 0) {
+      if (isUnknownHeadingAt(index) && currentUnknownChunk.lines.length > 0) {
         // New unknown section heading
         unknownSectionChunks.push(currentUnknownChunk);
         currentUnknownChunk = { heading: line, lines: [] };
