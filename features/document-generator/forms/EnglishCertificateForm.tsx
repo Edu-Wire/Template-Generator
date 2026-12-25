@@ -97,7 +97,7 @@ export function EnglishCertificateForm() {
       {/* Verification & Meta Info */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <Label htmlFor="cert-date">Date of Exam</Label>
+          <Label htmlFor="cert-date">Issue Date</Label>
           <Input
             id="cert-date"
             type="date"
