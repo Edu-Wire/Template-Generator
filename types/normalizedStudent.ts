@@ -41,6 +41,7 @@ export interface NormalizedQualification {
   startDate?: string;         // YYYY-MM-DD
   endDate?: string;           // YYYY-MM-DD
   completionYear?: string;    // YYYY
+  currentlyStudying?: boolean;
   primaryLanguage?: string;
   backlogs?: string;
 }

@@ -109,6 +109,19 @@ export function EducationForm() {
                   updateEducation(entry.id, { endDate: e.target.value })
                 }
               />
+              <label className="mt-1.5 flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={!!entry.currentlyStudying}
+                  onChange={(e) =>
+                    updateEducation(entry.id, {
+                      currentlyStudying: e.target.checked,
+                      ...(e.target.checked ? { endDate: "" } : {}),
+                    })
+                  }
+                />
+                Currently studying here
+              </label>
             </div>
           </div>
 
@@ -170,19 +183,6 @@ export function EducationForm() {
                   />
                 </div>
               ))}
-              <label className="col-span-2 flex items-center gap-2 text-xs text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={!!entry.currentlyStudying}
-                  onChange={(e) =>
-                    updateEducation(entry.id, {
-                      currentlyStudying: e.target.checked,
-                      ...(e.target.checked ? { endDate: "" } : {}),
-                    })
-                  }
-                />
-                Currently studying here
-              </label>
             </div>
           </details>
 

@@ -422,7 +422,15 @@ export const EducationSection = memo(function EducationSection({
                     startDate={entry.startDate}
                     endDate={entry.endDate}
                     ongoing={Boolean(entry.currentlyStudying)}
-                    onUpdate={(patch) => onUpdate?.(entry.id, patch)}
+                    onUpdate={(patch) => {
+                      // Typed "Present" sets the checkbox; a typed end date clears it
+                      const studying = /^present$/i.test(patch.endDate ?? "");
+                      onUpdate?.(entry.id, {
+                        ...patch,
+                        endDate: studying ? "" : patch.endDate,
+                        currentlyStudying: studying,
+                      });
+                    }}
                     isInteractive={isInteractive}
                     className={styles.datesBadge}
                   />

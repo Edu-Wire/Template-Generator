@@ -319,7 +319,7 @@ export function hydrateDocumentFromSnapshot(
             .map((edu) => {
               const lines = [
                 edu.qualification || "Degree",
-                `${edu.institution || ""} [ ${edu.startDate || ""} – ${edu.endDate || ""} ]`,
+                `${edu.institution || ""} [ ${edu.startDate || ""} – ${edu.endDate || (edu.currentlyStudying && edu.startDate ? "Present" : "")} ]`,
               ];
               const meta = [
                 edu.address ? `Location: ${edu.address}` : "",
