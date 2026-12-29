@@ -129,8 +129,13 @@ export function sortEducationEntries(entries: EducationEntry[]): EducationEntry[
   return entries
     .map((entry, idx) => ({ entry, idx }))
     .sort((a, b) => {
-      const dateA = parseEducationDateScore(a.entry.endDate) || parseEducationDateScore(a.entry.startDate);
-      const dateB = parseEducationDateScore(b.entry.endDate) || parseEducationDateScore(b.entry.startDate);
+      // Studies still in progress rank as the most recent
+      const score = (e: EducationEntry) =>
+        e.currentlyStudying
+          ? 999999
+          : parseEducationDateScore(e.endDate) || parseEducationDateScore(e.startDate);
+      const dateA = score(a.entry);
+      const dateB = score(b.entry);
       if (dateA > 0 && dateB > 0 && dateA !== dateB) {
         return dateB - dateA;
       }

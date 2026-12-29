@@ -122,9 +122,25 @@ export function deriveCourseCategory(courseTitle?: string): CourseCategory {
 // Section Mappers
 // ---------------------------------------------------------------------------
 
+/** Status words the CRM may send where a date or score is expected. */
+const ONGOING_TEXT_RE = /^\s*(pursuing|present|ongoing|on[\s-]going|in[\s-]progress|appearing|(currently\s+)?(studying|pursuing))\s*$/i;
+
+function isOngoingValue(value: unknown): boolean {
+  if (value === true) return true;
+  return typeof value === "string" && (ONGOING_TEXT_RE.test(value) || /^\s*(true|yes)\s*$/i.test(value));
+}
+
+function isOngoingText(value: unknown): boolean {
+  return typeof value === "string" && ONGOING_TEXT_RE.test(value);
+}
+
 function mapQualification(q: CrmAcademicQualification, idx: number): NormalizedQualification {
   const qualTitle = q.qualification?.trim() || q.levelOfStudy?.trim() || `Qualification ${idx + 1}`;
-  const endDate = toDateOnly(q.endDate);
+  const currentlyStudying =
+    [q.currentlyStudying, q.currentlyPursuing, q.isPursuing, q.pursuing].some(isOngoingValue) ||
+    [q.status, q.endDate, q.score, q.duration].some(isOngoingText);
+  // A status word is not a date or a grade, so it must not be printed as one
+  const endDate = isOngoingText(q.endDate) ? "" : toDateOnly(q.endDate);
   const completionYear = endDate ? endDate.split("-")[0] : undefined;
 
   const rawQual = q.qualification?.trim();
@@ -146,11 +162,12 @@ function mapQualification(q: CrmAcademicQualification, idx: number): NormalizedQ
     country: resolveCountryAndNationality(q.countryOfStudy).country,
     address: q.address?.trim() || q.institutionAddress?.trim() || q.schoolAddress?.trim(),
     website: q.website?.trim() || q.websiteUrl?.trim() || q.url?.trim(),
-    score: q.score?.trim(),
+    score: isOngoingText(q.score) ? undefined : q.score?.trim(),
     gradingSystem: q.gradingSystem?.trim(),
     startDate: toDateOnly(q.startDate),
     endDate: endDate,
     completionYear,
+    ...(currentlyStudying ? { currentlyStudying: true } : {}),
     primaryLanguage: q.primaryLanguage?.trim(),
     backlogs: q.backlogs?.trim(),
   };

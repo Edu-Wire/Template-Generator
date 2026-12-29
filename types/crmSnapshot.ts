@@ -80,6 +80,12 @@ export interface CrmAcademicQualification {
   startDate?: string;         // ISO-8601
   endDate?: string;           // ISO-8601
   duration?: string;
+  /** "Still studying" markers. Not confirmed in the live CRM schema, so all are accepted. */
+  currentlyStudying?: boolean | string;
+  currentlyPursuing?: boolean | string;
+  isPursuing?: boolean | string;
+  pursuing?: boolean | string;
+  status?: string;
   /** Subjects studied — populated by some CRM versions for 10th / 12th entries */
   subjects?: string;
   /** Alternative key used by other CRM versions for the same subjects list */
